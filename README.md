@@ -116,7 +116,9 @@ so the extension has to decide before that. The library tells what a call does:
   proposed manifest or command, and the resource to back up.
 
 All of them take the name of a tool as in the table, so an extension removes a
-prefix that the SDK of its agent adds.
+prefix that the SDK of its agent adds. They know the tools of the library only:
+an extension that offers others, such as those of an MCP server the user
+configured, classifies and describes them itself.
 
 ### Secrets
 
