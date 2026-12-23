@@ -9,7 +9,7 @@ import { type ClusterVersionClient, runClusterVersion } from "./cluster-version.
 import { type CreateResourceClient, runCreateResource } from "./create-resource.js";
 import { type DeletePodClient, deletePodSchema, runDeletePod } from "./delete-pod.js";
 import { type DeleteResourceClient, runDeleteResource } from "./delete-resource.js";
-import { LOG_BYTE_CAP, selectFields, stripManagedFields, truncateBytes } from "./format.js";
+import { LOG_BYTE_CAP, selectFields, stripManagedFields, truncateBytes, truncateStartBytes } from "./format.js";
 import { type PatchResourceClient, runPatchResource } from "./patch-resource.js";
 import { type PodLogsClient, runPodLogs } from "./pod-logs.js";
 import { type ResourcesClient, runResources } from "./resources.js";
@@ -59,6 +59,15 @@ describe("format", () => {
 
   it("leaves short text untouched", () => {
     expect(truncateBytes("short", 100)).toBe("short");
+    expect(truncateStartBytes("short", 5)).toBe("short");
+  });
+
+  it("keeps the end when truncating the start, and does not cut a character in half", () => {
+    // The euro sign has three bytes, and four bytes from the end are in the middle of it.
+    const out = truncateStartBytes("start €end", 4);
+    expect(out).toMatch(/^\[output truncated: 12 bytes exceeded the 4-byte cap/);
+    expect(out.endsWith("\n\nend")).toBe(true);
+    expect(truncateStartBytes("start €end", 6).endsWith("\n\n€end")).toBe(true);
   });
 });
 
@@ -503,10 +512,14 @@ describe("runPodLogs", () => {
     expect(out).toBe("error: boom");
   });
 
-  it("caps oversized log output", async () => {
-    const podLog = vi.fn(async () => "y".repeat(LOG_BYTE_CAP + 5000));
+  it("keeps the newest lines of a log over the cap", async () => {
+    const lines = Array.from({ length: 6000 }, (_, index) => `line ${index} of the log`);
+    const podLog = vi.fn(async () => lines.join("\n"));
     const out = await runPodLogs(podLogsClient(podLog), { namespace: "default", name: "web" });
-    expect(out).toContain("truncated");
+    expect(out).toMatch(/^\[output truncated: /);
+    expect(out).toContain("line 5998 of the log\nline 5999 of the log");
+    expect(out).not.toContain("line 0 of the log");
+    expect(Buffer.byteLength(out)).toBeLessThan(LOG_BYTE_CAP + 200);
   });
 
   it("reports an invalid grep pattern", async () => {

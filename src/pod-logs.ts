@@ -4,7 +4,7 @@
  */
 
 import { z } from "zod";
-import { LOG_BYTE_CAP, truncateBytes } from "./format.js";
+import { LOG_BYTE_CAP, truncateStartBytes } from "./format.js";
 
 import type { KubeRequests } from "./kube-client.js";
 
@@ -37,8 +37,9 @@ export type PodLogsClient = Pick<KubeRequests, "podLog">;
 
 /**
  * Fetch a snapshot of a pod's logs, optionally filtered by a regex applied
- * line-by-line, capped to {@link LOG_BYTE_CAP} bytes. `defaultTailLines`
- * supplies the tail length when the model does not request one.
+ * line-by-line. Over {@link LOG_BYTE_CAP} bytes only the end is kept, as the
+ * newest lines tell what is wrong now. `defaultTailLines` supplies the tail
+ * length when the model does not request one.
  */
 export async function runPodLogs(
   client: PodLogsClient,
@@ -80,5 +81,5 @@ export async function runPodLogs(
     }
   }
 
-  return truncateBytes(lines.join("\n"), LOG_BYTE_CAP);
+  return truncateStartBytes(lines.join("\n"), LOG_BYTE_CAP);
 }

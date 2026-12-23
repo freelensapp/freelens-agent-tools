@@ -291,3 +291,20 @@ export function truncateBytes(text: string, maxBytes: number): string {
   const kept = buf.subarray(0, maxBytes).toString("utf8");
   return `${kept}\n\n... [output truncated: ${buf.byteLength} bytes exceeded the ${maxBytes}-byte cap]`;
 }
+
+/**
+ * The end of `text`, at most `maxBytes` (UTF-8) of it, after a note when the
+ * start was dropped. The cut is between two characters, but can be in the
+ * middle of a line: a single line can be longer than the cap.
+ */
+export function truncateStartBytes(text: string, maxBytes: number): string {
+  const buf = Buffer.from(text, "utf8");
+  if (buf.byteLength <= maxBytes) return text;
+  let start = buf.byteLength - maxBytes;
+  // A byte 10xxxxxx continues a character that began before the cut.
+  while ((buf[start] & 0xc0) === 0x80) start++;
+  return (
+    `[output truncated: ${buf.byteLength} bytes exceeded the ${maxBytes}-byte cap; ` +
+    `the start is left out, and the first line may be incomplete] ...\n\n${buf.toString("utf8", start)}`
+  );
+}
