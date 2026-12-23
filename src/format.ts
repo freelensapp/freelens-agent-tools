@@ -104,9 +104,10 @@ function parseFilter(inner: string, raw: string): Segment {
 
 /**
  * Parse a JSONPath-subset selector into segments. Supports dot-separated keys,
- * `[*]` array wildcards, numeric (incl. negative) indexes, bracketed quoted
- * keys for dotted label keys, and `[?(@.key == 'value')]` filters. Tolerates a
- * leading `$.` and a `{...}` wrapper. Throws a readable error on malformed input.
+ * `.*` and `[*]` wildcards over the keys of an object or the elements of an
+ * array, numeric (incl. negative) indexes, bracketed quoted keys for dotted
+ * label keys, and `[?(@.key == 'value')]` filters. Tolerates a leading `$.` and
+ * a `{...}` wrapper. Throws a readable error on malformed input.
  */
 function parseSelector(raw: string): Segment[] {
   let source = raw.trim();
@@ -142,7 +143,7 @@ function parseSelector(raw: string): Segment[] {
     let j = i;
     while (j < source.length && source[j] !== "." && source[j] !== "[") j++;
     const key = source.slice(i, j);
-    if (key) segments.push({ type: "key", key });
+    if (key) segments.push(key === "*" ? { type: "wildcard" } : { type: "key", key });
     i = j;
   }
 
@@ -201,6 +202,13 @@ function extract(value: unknown, segments: Segment[]): unknown | typeof NO_MATCH
       return child === NO_MATCH ? NO_MATCH : { [seg.key]: child };
     }
     return NO_MATCH;
+  }
+
+  if (seg.type === "wildcard" && isPlainObject(value)) {
+    const entries = Object.entries(value)
+      .map(([key, child]) => [key, extract(child, rest)] as const)
+      .filter(([, child]) => child !== NO_MATCH);
+    return entries.length > 0 ? Object.fromEntries(entries) : NO_MATCH;
   }
 
   if (!Array.isArray(value)) return NO_MATCH;

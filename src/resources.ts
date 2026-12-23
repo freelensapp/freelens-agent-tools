@@ -25,10 +25,11 @@ export const resourcesSchema = {
     .optional()
     .describe(
       "JSONPath-subset selectors to project each object down to, e.g. " +
-        '["metadata.name", "spec.containers[*].image", "status.conditions[0].type", ' +
+        '["metadata.name", "spec.containers[*].image", "status.*", "status.conditions[0].type", ' +
         "\"metadata.labels['app.kubernetes.io/name']\", \"status.conditions[?(@.type=='Ready')].status\"]. Supports " +
-        "dot keys, [*] wildcards, numeric and negative indexes, bracketed quoted keys, and filters " +
-        "[?(@.key OP value)] with ==, !=, <, <=, >, >= or [?(@.key)] for presence.",
+        "dot keys, .* and [*] wildcards for the keys of an object and the elements of an array, numeric and negative " +
+        "indexes, bracketed quoted keys, and filters [?(@.key OP value)] with ==, !=, <, <=, >, >= or [?(@.key)] for " +
+        "presence.",
     ),
   includeManagedFields: z
     .boolean()

@@ -108,6 +108,29 @@ describe("selectFields", () => {
     });
   });
 
+  it("supports the .* wildcard over the keys of an object", () => {
+    expect(selectFields(object, ["metadata.*"])).toEqual({ metadata: object.metadata });
+    expect(selectFields(object, ["$.*.labels"])).toEqual({ metadata: { labels: object.metadata.labels } });
+    expect(selectFields(object, ["metadata[*]"])).toEqual({ metadata: object.metadata });
+    expect(selectFields(object, ["metadata.*.missing", "metadata.name.*"])).toEqual({});
+  });
+
+  it("supports the .* wildcard over the elements of an array", () => {
+    expect(selectFields(object, ["spec.containers.*.name"])).toEqual({
+      spec: { containers: [{ name: "c1" }, { name: "c2" }] },
+    });
+  });
+
+  it("leaves no null for the array elements that .* passes over", () => {
+    const deployment = {
+      spec: { initContainers: [{ name: "i1" }], containers: [{ name: "c1" }, { name: "c2", image: "nginx:2" }] },
+    };
+    expect(selectFields(deployment, ["spec.*[1].name"])).toEqual({ spec: { containers: [{ name: "c2" }] } });
+    const out = selectFields(deployment, ["spec.*[*].image"]) as typeof deployment;
+    expect(out).toEqual({ spec: { containers: [{ image: "nginx:2" }] } });
+    expect(out.spec.containers).toHaveLength(1);
+  });
+
   it("supports numeric and negative indexes", () => {
     expect(selectFields(object, ["spec.containers[0].name"])).toEqual({ spec: { containers: [{ name: "c1" }] } });
     expect(selectFields(object, ["status.conditions[-1].type"])).toEqual({
