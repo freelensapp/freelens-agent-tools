@@ -30,6 +30,11 @@ describe("describeApproval", () => {
     expect(descriptor.target).toBeUndefined();
   });
 
+  it("describes a read of a Secret without a target, whose backup would show the values", () => {
+    const input = { apiVersion: "v1", kind: "Secret", namespace: "web", name: "db" };
+    expect(describeApproval("freelens_resources", input)).toEqual({ actionTitle: "READ SECRET", proposedValue: input });
+  });
+
   it("builds a title from a built-in mutating tool name", () => {
     const descriptor = describeApproval("freelens_update_resource", {
       manifest: { apiVersion: "v1", kind: "Service", metadata: { name: "web", namespace: "default" } },

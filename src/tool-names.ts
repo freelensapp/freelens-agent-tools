@@ -40,7 +40,8 @@ export function isMutatingToolName(name: string): boolean {
 /** The descriptions of the tools for the model, by the name of the tool. */
 export const TOOL_DESCRIPTIONS: Record<string, string> = {
   freelens_resources:
-    "List or get Kubernetes resources of any kind (built-in or CRD). Returns YAML with managedFields stripped.",
+    "List or get Kubernetes resources of any kind (built-in or CRD). Returns YAML with managedFields stripped. " +
+    "A list of Secrets has only their names, types and keys; get one by name to read its values.",
   freelens_pod_logs:
     "Fetch a snapshot of a pod's logs, optionally filtered by a regex. Of a log over 50 KB only the end is returned.",
   freelens_warning_events:

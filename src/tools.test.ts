@@ -266,6 +266,41 @@ describe("runResources", () => {
     });
   });
 
+  describe("for Secrets", () => {
+    const secret = {
+      apiVersion: "v1",
+      kind: "Secret",
+      metadata: { name: "db", namespace: "web", annotations: { note: "aHVudGVyMg==" } },
+      type: "Opaque",
+      data: { password: "aHVudGVyMg==" },
+    };
+    const client = resourcesClient({ read: vi.fn(async () => secret), list: vi.fn(async () => ({ items: [secret] })) });
+
+    it("lists names, types and keys without a value", async () => {
+      const out = await runResources(client, { apiVersion: "v1", kind: "Secret" });
+      expect(out).toBe(
+        "items:\n  - metadata:\n      name: db\n      namespace: web\n    type: Opaque\n    keys:\n      - password\n\n" +
+          "# Only the metadata.name, metadata.namespace, type and keys of a Secret are listed; get it by name for the rest.",
+      );
+    });
+
+    it("lists no value for a field selector or with the managed fields either", async () => {
+      const out = await runResources(client, {
+        apiVersion: "v1",
+        kind: "Secret",
+        fields: ["metadata.name", "metadata.annotations", "data.*", "keys"],
+        includeManagedFields: true,
+      });
+      expect(out).toContain("- password");
+      expect(out).not.toContain("aHVudGVyMg==");
+    });
+
+    it("returns one Secret in full", async () => {
+      const out = await runResources(client, { apiVersion: "v1", kind: "Secret", namespace: "web", name: "db" });
+      expect(out).toContain("password: aHVudGVyMg==");
+    });
+  });
+
   it("reports when no resources are found", async () => {
     const out = await runResources(resourcesClient({ read: vi.fn(), list: vi.fn(async () => ({ items: [] })) }), {
       apiVersion: "v1",

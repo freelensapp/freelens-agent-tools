@@ -6,7 +6,7 @@
 import { quoteCommand } from "./cli-exec.js";
 
 // Metadata an extension needs to render an approval dialog for a mutating tool
-// call: a human action title, the value to preview as YAML, the target resource
+// call, or for a read it asks about: a human action title, the value to preview as YAML, the target resource
 // to read back for the "current resource (backup)" block, and whether a unified
 // diff can be computed (only full replacements).
 
@@ -107,6 +107,10 @@ export function describeApproval(toolName: string, input: unknown): ApprovalDesc
         proposedValue: input,
         target: targetOf(RESTARTABLE_API_VERSION, args.kind, args.namespace, args.name),
       };
+    }
+    case "freelens_resources": {
+      // No target: the backup would show the values of a Secret before the user approved the read.
+      return { actionTitle: `READ ${upper(args.kind)}`, proposedValue: input };
     }
     case "freelens_pod_logs": {
       // A read has no target to back up; the input itself is the whole proposal.
