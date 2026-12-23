@@ -4,7 +4,7 @@
  */
 
 import { z } from "zod";
-import { LOG_BYTE_CAP, truncateBytes } from "./kube-format.js";
+import { LOG_BYTE_CAP, truncateBytes } from "./format.js";
 
 import type { KubeRequests } from "./kube-client.js";
 

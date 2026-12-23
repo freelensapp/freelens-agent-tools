@@ -4,7 +4,7 @@
  */
 
 import { z } from "zod";
-import { stripManagedFields } from "./kube-format.js";
+import { stripManagedFields } from "./format.js";
 
 import type { KubeObjectData, KubeRequests } from "./kube-client.js";
 

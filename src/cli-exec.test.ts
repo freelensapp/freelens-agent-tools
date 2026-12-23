@@ -14,7 +14,7 @@ import {
   quoteCommand,
   runCli,
 } from "./cli-exec.js";
-import { LOG_BYTE_CAP } from "./kube-format.js";
+import { LOG_BYTE_CAP } from "./format.js";
 import type { ExecFileException } from "node:child_process";
 
 describe("quoteCommand", () => {

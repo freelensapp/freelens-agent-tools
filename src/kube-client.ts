@@ -3,7 +3,8 @@
  * Licensed under MIT License. See LICENSE in root directory for more information.
  */
 
-import { Common, Main } from "@freelensapp/extensions";
+import { Main } from "@freelensapp/extensions";
+import { ensureClusterConnected } from "./cluster.js";
 
 // The tools reach the cluster through Freelens: `KubeJsonApi.forCluster` sends
 // every request to the Freelens proxy, which forwards it to the cluster's
@@ -361,17 +362,7 @@ export function getKubeClient(clusterId: string): KubeClient {
     throw new Error(`Cluster "${clusterId}" is not registered in Freelens.`);
   }
 
-  const ensureConnected = (): void => {
-    const current = Main.Catalog.getClusterById(clusterId);
-    if (!current) {
-      throw new Error(`Cluster "${cluster.name}" is no longer registered in Freelens.`);
-    }
-    if (current.status !== Common.Clusters.ClusterConnectionStatus.CONNECTED) {
-      throw new Error(
-        `Cluster "${current.name}" is not connected in Freelens. Connect to it in Freelens and try again.`,
-      );
-    }
-  };
+  const ensureConnected = (): void => ensureClusterConnected(clusterId, cluster.name);
 
   let api: KubeJsonApiLike | undefined;
   const getApi = (): KubeJsonApiLike => {

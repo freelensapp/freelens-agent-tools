@@ -9,7 +9,7 @@ import { type ClusterVersionClient, runClusterVersion } from "./cluster-version.
 import { type CreateResourceClient, runCreateResource } from "./create-resource.js";
 import { type DeletePodClient, deletePodSchema, runDeletePod } from "./delete-pod.js";
 import { type DeleteResourceClient, runDeleteResource } from "./delete-resource.js";
-import { LOG_BYTE_CAP, selectFields, stripManagedFields, truncateBytes } from "./kube-format.js";
+import { LOG_BYTE_CAP, selectFields, stripManagedFields, truncateBytes } from "./format.js";
 import { type PatchResourceClient, runPatchResource } from "./patch-resource.js";
 import { type PodLogsClient, runPodLogs } from "./pod-logs.js";
 import { type ResourcesClient, runResources } from "./resources.js";
@@ -33,7 +33,7 @@ const deletePodClient = (client: { evictPod: unknown; delete: unknown; patch: un
   client as unknown as DeletePodClient;
 const rolloutRestartClient = (patch: unknown): RolloutRestartClient => ({ patch }) as unknown as RolloutRestartClient;
 
-describe("kube-format", () => {
+describe("format", () => {
   it("strips metadata.managedFields from a single resource", () => {
     const stripped = stripManagedFields({
       metadata: { name: "x", managedFields: [{ manager: "kubectl" }] },

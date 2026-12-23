@@ -5,7 +5,7 @@
 
 import { execFile } from "node:child_process";
 import { Common, Main } from "@freelensapp/extensions";
-import { LOG_BYTE_CAP, truncateBytes } from "./kube-format.js";
+import { LOG_BYTE_CAP, truncateBytes } from "./format.js";
 import type { ExecFileException } from "node:child_process";
 
 // Shared spawn helper for the `freelens_kubectl` and `freelens_helm` tools. The

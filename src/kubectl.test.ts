@@ -7,7 +7,7 @@ import { Common, Main } from "@freelensapp/extensions";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { describeApproval } from "./approval.js";
 import { type ExecFileFn, type HostShell, type PreparationReports, ProcessRegistry } from "./cli-exec.js";
-import { LOG_BYTE_CAP } from "./kube-format.js";
+import { LOG_BYTE_CAP } from "./format.js";
 import { type KubectlToolConfig, runKubectl } from "./kubectl.js";
 import type { ExecFileException } from "node:child_process";
 

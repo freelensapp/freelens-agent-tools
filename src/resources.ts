@@ -4,7 +4,7 @@
  */
 
 import { z } from "zod";
-import { DEFAULT_LIST_LIMIT, selectFields, stripManagedFields, toYaml } from "./kube-format.js";
+import { DEFAULT_LIST_LIMIT, selectFields, stripManagedFields, toYaml } from "./format.js";
 
 import type { KubeRequests } from "./kube-client.js";
 

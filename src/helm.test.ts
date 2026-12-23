@@ -7,8 +7,8 @@ import { Common, Main } from "@freelensapp/extensions";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { describeApproval } from "./approval.js";
 import { type ExecFileFn, type HostShell, ProcessRegistry } from "./cli-exec.js";
+import { LOG_BYTE_CAP } from "./format.js";
 import { type HelmToolConfig, runHelm } from "./helm.js";
-import { LOG_BYTE_CAP } from "./kube-format.js";
 import type { ExecFileException } from "node:child_process";
 
 const HELM = "/opt/helm/bin/helm";
