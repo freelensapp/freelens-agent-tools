@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { runAppInfo } from "./app-info.js";
 
 const NAME = "@freelensapp/for-claude-extension";
-const extension = { name: NAME, version: "1.2.3", claudeCodeVersion: "2.1.355" };
+const extension = { name: NAME, version: "1.2.3", agent: { name: "Claude Code", version: "2.1.355" } };
 
 describe("runAppInfo", () => {
   afterEach(() => {
@@ -56,8 +56,15 @@ describe("runAppInfo", () => {
   });
 
   it("says when there is no other extension and leaves out an unknown cluster", async () => {
-    const out = await runAppInfo("gone", { extension: { name: NAME, version: "1.2.3" } });
-    expect(out).toContain("- Claude Code: unknown version");
+    const out = await runAppInfo("gone", { extension });
     expect(out.endsWith("No other extension is enabled.")).toBe(true);
+  });
+
+  it("names the agent only when the extension passes it, and tells when its version is unknown", async () => {
+    const own = { name: NAME, version: "1.2.3" };
+    expect(await runAppInfo("gone", { extension: own })).toContain(`This chat: ${NAME} 1.2.3\n\nNo other extension`);
+    expect(await runAppInfo("gone", { extension: { ...own, agent: { name: "Some Agent" } } })).toContain(
+      `This chat: ${NAME} 1.2.3\n- Some Agent: unknown version\n`,
+    );
   });
 });

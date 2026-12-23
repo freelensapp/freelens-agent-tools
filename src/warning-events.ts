@@ -21,19 +21,32 @@ export type WarningEventsClient = Pick<KubeRequests, "list">;
 
 /** The fields of a core/v1 Event the tool reads. */
 interface CoreV1Event {
-  metadata?: { namespace?: string };
+  metadata?: { namespace?: string; creationTimestamp?: string };
   involvedObject?: { kind?: string; name?: string; namespace?: string };
   reason?: string;
   message?: string;
   count?: number;
-  lastTimestamp?: string;
-  eventTime?: string;
-  firstTimestamp?: string;
+  lastTimestamp?: string | null;
+  /** The repetitions of an event of the newer events API, which has no `count` and no `lastTimestamp`. */
+  series?: { count?: number; lastObservedTime?: string };
+  eventTime?: string | null;
+  firstTimestamp?: string | null;
 }
 
-/** The effective timestamp of an event, used for recency sorting. */
+/** When an event was last seen, as the API server wrote it. */
+function lastSeen(event: CoreV1Event): string | undefined {
+  return (
+    event.lastTimestamp ||
+    event.series?.lastObservedTime ||
+    event.eventTime ||
+    event.firstTimestamp ||
+    event.metadata?.creationTimestamp
+  );
+}
+
+/** The same as a number, used for recency sorting. */
 function eventTime(event: CoreV1Event): number {
-  const value = event.lastTimestamp ?? event.eventTime ?? event.firstTimestamp;
+  const value = lastSeen(event);
   if (!value) return 0;
   const time = new Date(value).getTime();
   return Number.isNaN(time) ? 0 : time;
@@ -43,13 +56,15 @@ function formatEvent(event: CoreV1Event): string {
   const namespace = event.metadata?.namespace ?? event.involvedObject?.namespace ?? "-";
   const object = [event.involvedObject?.kind, event.involvedObject?.name].filter(Boolean).join("/") || "-";
   const reason = event.reason ?? "-";
-  const count = event.count && event.count > 1 ? ` (x${event.count})` : "";
+  const total = event.count ?? event.series?.count;
+  const count = total && total > 1 ? ` (x${total})` : "";
   const message = (event.message ?? "").trim();
-  return `- [${namespace}] ${object}: ${reason}${count} - ${message}`;
+  return `- ${lastSeen(event) ?? "unknown time"} [${namespace}] ${object}: ${reason}${count} - ${message}`;
 }
 
 /**
- * List `type=Warning` events, most recent first, capped to {@link EVENT_CAP}.
+ * List `type=Warning` events with the time each was last seen, most recent
+ * first, capped to {@link EVENT_CAP}.
  * A cluster health signal for questions like "what pods are failing and why?".
  */
 export async function runWarningEvents(client: WarningEventsClient, input: WarningEventsInput): Promise<string> {
@@ -67,7 +82,7 @@ export async function runWarningEvents(client: WarningEventsClient, input: Warni
   const truncated = sorted.length > EVENT_CAP;
   const page = truncated ? sorted.slice(0, EVENT_CAP) : sorted;
 
-  const header = `${sorted.length} warning event(s)${namespace ? ` in namespace "${namespace}"` : " across all namespaces"}:`;
+  const header = `${sorted.length} warning event(s)${namespace ? ` in namespace "${namespace}"` : " across all namespaces"}, by the time each was last seen:`;
   const body = page.map(formatEvent).join("\n");
   const note = truncated ? `\n... showing the ${EVENT_CAP} most recent of ${sorted.length}.` : "";
   return `${header}\n${body}${note}`;

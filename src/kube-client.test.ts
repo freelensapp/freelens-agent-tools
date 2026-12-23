@@ -9,6 +9,7 @@ import {
   createKubeRequests,
   disposeKubeClient,
   getKubeClient,
+  isNotFoundError,
   type KubeJsonApiLike,
   REQUEST_TIMEOUT_MS,
   toKubeError,
@@ -263,6 +264,28 @@ describe("toKubeError", () => {
   it("adds the cause of a failed fetch", () => {
     const error = new TypeError("fetch failed", { cause: new Error("connect ECONNREFUSED 127.0.0.1:1234") });
     expect(toKubeError(error).message).toBe("fetch failed: connect ECONNREFUSED 127.0.0.1:1234");
+  });
+});
+
+describe("isNotFoundError", () => {
+  const message = 'pods "web" not found';
+  const notFound = { kind: "Status", code: 404, reason: "NotFound", message };
+
+  it.each<[string, unknown]>([
+    ["a JsonApiErrorParsed with a code", { code: 404, toString: () => message }],
+    ["a JsonApiErrorParsed of Freelens before 2.2.0", { error: notFound, toString: () => message }],
+    ["a raw Status", notFound],
+  ])("recognizes the 404 of %s", (_, rejection) => {
+    expect(isNotFoundError(toKubeError(rejection))).toBe(true);
+  });
+
+  it.each<[string, unknown]>([
+    ["another code", { code: 403, toString: () => "pods is forbidden" }],
+    ["no code", { toString: () => message }],
+    ["the text of a proxy", "404 page not found"],
+    ["a failed connection", new TypeError("fetch failed")],
+  ])("does not take %s for a 404", (_, rejection) => {
+    expect(isNotFoundError(toKubeError(rejection))).toBe(false);
   });
 });
 

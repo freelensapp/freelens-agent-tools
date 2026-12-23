@@ -8,12 +8,11 @@ import { describeApproval } from "./approval.js";
 import { isKnownToolName, isMutatingToolName } from "./tool-names.js";
 
 describe("describeApproval", () => {
-  it("describes an external MCP tool with USE MCP TOOL and a server/tool subtitle", () => {
+  it("does not know how an SDK names the tools of other MCP servers", () => {
     const input = { query: "list issues" };
     const descriptor = describeApproval("mcp__github__search_issues", input);
-    expect(descriptor.actionTitle).toBe("USE MCP TOOL");
-    expect(descriptor.subtitle).toBe("github / search_issues");
-    expect(descriptor.proposedValue).toBe(input);
+    expect(descriptor.actionTitle).not.toContain("USE MCP TOOL");
+    expect(descriptor).toEqual({ actionTitle: expect.any(String), proposedValue: input });
   });
 
   it("describes freelens_kubectl with RUN KUBECTL and the shell-quoted command line", () => {
@@ -30,12 +29,16 @@ describe("describeApproval", () => {
     expect(descriptor.target).toBeUndefined();
   });
 
+  it("describes a read of a Secret without a target, whose backup would show the values", () => {
+    const input = { apiVersion: "v1", kind: "Secret", namespace: "web", name: "db" };
+    expect(describeApproval("freelens_resources", input)).toEqual({ actionTitle: "READ SECRET", proposedValue: input });
+  });
+
   it("builds a title from a built-in mutating tool name", () => {
     const descriptor = describeApproval("freelens_update_resource", {
       manifest: { apiVersion: "v1", kind: "Service", metadata: { name: "web", namespace: "default" } },
     });
     expect(descriptor.actionTitle).toBe("UPDATE SERVICE");
-    expect(descriptor.subtitle).toBeUndefined();
   });
 });
 

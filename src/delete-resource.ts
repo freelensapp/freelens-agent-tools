@@ -16,9 +16,9 @@ export const deleteResourceSchema = {
     .enum(["delete", "force_delete", "force_finalize"])
     .optional()
     .describe(
-      'Deletion strategy (default "delete"): "delete" is a normal delete; "force_delete" uses grace period 0 with ' +
-        'background propagation; "force_finalize" clears metadata.finalizers as a last resort for a resource stuck ' +
-        "Terminating.",
+      'Deletion strategy (default "delete"): "delete" is a normal delete; "force_delete" uses grace period 0; ' +
+        '"force_finalize" clears metadata.finalizers as a last resort for a resource stuck Terminating. Both deletes ' +
+        "use background propagation, so what the resource owns, such as the pods of a Job, is deleted too.",
     ),
 };
 
@@ -28,7 +28,11 @@ export type DeleteResourceInput = z.infer<typeof deleteResourceInput>;
 /** The slice of the Kubernetes client the delete tool needs. */
 export type DeleteResourceClient = Pick<KubeRequests, "delete" | "patch">;
 
-/** Delete any Kubernetes resource, optionally forcing or clearing finalizers. */
+/**
+ * Delete any Kubernetes resource, optionally forcing or clearing finalizers.
+ * The propagation policy is always sent: without one the API server takes the
+ * default of the kind, which for a Job of batch/v1 leaves its pods behind.
+ */
 export async function runDeleteResource(client: DeleteResourceClient, input: DeleteResourceInput): Promise<string> {
   const { apiVersion, kind, namespace, name } = input;
   const mode = input.mode ?? "delete";
@@ -44,6 +48,6 @@ export async function runDeleteResource(client: DeleteResourceClient, input: Del
     return `Force-deleted ${kind} "${name}"${namespace ? ` in namespace "${namespace}"` : ""}.`;
   }
 
-  await client.delete(ref);
+  await client.delete(ref, { propagationPolicy: "Background" });
   return `Deleted ${kind} "${name}"${namespace ? ` in namespace "${namespace}"` : ""}.`;
 }

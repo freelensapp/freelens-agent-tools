@@ -60,6 +60,7 @@ The tools come from `src/main/tools` of
 | `cluster.ts`                           | the check that a cluster is connected                             |
 | `format.ts`                            | YAML, field selectors and the truncation of results               |
 | `cli-read-only.ts`, `destructive.ts`   | what a call does: a read, an edit or a destructive change         |
+| `secrets.ts`                           | the mark of a read of a Secret, and the mask of its values        |
 | `approval.ts`                          | the description of a call for an approval                         |
 
 A tool is a schema, an object of zod types, and a function `run...` that takes
@@ -75,6 +76,15 @@ of `cli-read-only.ts`. Any other command is destructive unless
 `destructive.ts` lists it as a change that can be undone; the flags that make
 such a change destructive are listed there too, so an unknown flag does not.
 Test every entry you add.
+
+`isSensitiveRead` marks the calls that read the values of a Secret, for the
+extension to ask about. It covers the obvious reads only: the same values can
+come out of `helm get values`, `kubectl exec`, a change that prints the Secret
+or the log of a pod, which go through the approval of their own commands. Do not
+present the mark as a protection of Secrets. When in doubt it marks a call, as a
+needless question costs less than a value sent to a provider. The tools do not
+mask what they read, because a model would write the mask back to the cluster;
+`maskSecretValues` is for the presentation in the extension.
 
 The names and descriptions reach the model, so a change of one is a change of
 behavior.
@@ -105,8 +115,8 @@ behavior.
   the result of the tool, so it says what is wrong and what to do about it.
 - **Nothing is lost silently.** A resource read from or written to the cluster
   keeps every field, the unknown ones too. What is cut out of a result, such as
-  `managedFields` or the start of a long log, is a deliberate choice of the
-  function and is documented on it.
+  `managedFields`, the start of a long log or the values in a list of Secrets, is
+  a deliberate choice of the function and is documented on it.
 
 `src/index.ts` is the public API: what it does not export is private, as
 `exports` of `package.json` allows no other path. Export a member when an

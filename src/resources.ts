@@ -5,6 +5,7 @@
 
 import { z } from "zod";
 import { DEFAULT_LIST_LIMIT, selectFields, stripManagedFields, toYaml } from "./format.js";
+import { isSecretKind, summarizeSecret } from "./secrets.js";
 
 import type { KubeRequests } from "./kube-client.js";
 
@@ -25,10 +26,11 @@ export const resourcesSchema = {
     .optional()
     .describe(
       "JSONPath-subset selectors to project each object down to, e.g. " +
-        '["metadata.name", "spec.containers[*].image", "status.conditions[0].type", ' +
+        '["metadata.name", "spec.containers[*].image", "status.*", "status.conditions[0].type", ' +
         "\"metadata.labels['app.kubernetes.io/name']\", \"status.conditions[?(@.type=='Ready')].status\"]. Supports " +
-        "dot keys, [*] wildcards, numeric and negative indexes, bracketed quoted keys, and filters " +
-        "[?(@.key OP value)] with ==, !=, <, <=, >, >= or [?(@.key)] for presence.",
+        "dot keys, .* and [*] wildcards for the keys of an object and the elements of an array, numeric and negative " +
+        "indexes, bracketed quoted keys, and filters [?(@.key OP value)] with ==, !=, <, <=, >, >= or [?(@.key)] for " +
+        "presence.",
     ),
   includeManagedFields: z
     .boolean()
@@ -44,7 +46,9 @@ export type ResourcesClient = Pick<KubeRequests, "list" | "read">;
 
 /**
  * List or get Kubernetes resources of any kind. Returns YAML with
- * `metadata.managedFields` stripped; lists are truncated to `limit`.
+ * `metadata.managedFields` stripped; lists are truncated to `limit`. A list of
+ * Secrets has only their names, types and keys, so that a look at what there is
+ * gives no value away; one Secret is returned in full.
  */
 export async function runResources(client: ResourcesClient, input: ResourcesInput): Promise<string> {
   const { apiVersion, kind, namespace, name, labelSelector, fields, includeManagedFields } = input;
@@ -67,13 +71,19 @@ export async function runResources(client: ResourcesClient, input: ResourcesInpu
   const items = Array.isArray(list.items) ? list.items : [];
   const truncated = items.length > limit;
   const page = truncated ? items.slice(0, limit) : items;
-  const yaml = toYaml({ items: page.map((item) => project(item)) });
+  const isSecretList = isSecretKind(kind);
+  const yaml = toYaml({ items: page.map((item) => project(isSecretList ? summarizeSecret(item) : item)) });
 
   if (page.length === 0) {
     return `No ${kind} resources found${namespace ? ` in namespace "${namespace}"` : ""}.`;
   }
-  if (truncated) {
-    return `${yaml}\n# ... list truncated to ${limit} items; more resources exist.`;
-  }
-  return yaml;
+  const notes = [
+    ...(isSecretList
+      ? [
+          "# Only the metadata.name, metadata.namespace, type and keys of a Secret are listed; get it by name for the rest.",
+        ]
+      : []),
+    ...(truncated ? [`# ... list truncated to ${limit} items; more resources exist.`] : []),
+  ];
+  return [yaml, ...notes].join("\n");
 }

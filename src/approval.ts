@@ -6,7 +6,7 @@
 import { quoteCommand } from "./cli-exec.js";
 
 // Metadata an extension needs to render an approval dialog for a mutating tool
-// call: a human action title, the value to preview as YAML, the target resource
+// call, or for a read it asks about: a human action title, the value to preview as YAML, the target resource
 // to read back for the "current resource (backup)" block, and whether a unified
 // diff can be computed (only full replacements).
 
@@ -22,22 +22,12 @@ export interface ApprovalTarget {
 export interface ApprovalDescriptor {
   /** Short human header, e.g. `UPDATE SERVICE` or `DELETE POD (evict)`. */
   actionTitle: string;
-  /** Secondary line, e.g. `<server> / <tool>` for an external MCP tool. */
-  subtitle?: string;
   /** The object rendered as `proposedYaml` in the dialog. */
   proposedValue: unknown;
   /** Resource to read for the backup/diff; omitted when there is nothing to back up. */
   target?: ApprovalTarget;
   /** Whether the proposed result is a known full manifest (diff-able). */
   wantsDiff?: boolean;
-}
-
-/** Split a qualified `mcp__<server>__<tool>` name into its server and tool parts. */
-function splitMcpName(qualified: string): { server: string; tool: string } {
-  const rest = qualified.slice("mcp__".length);
-  const separator = rest.indexOf("__");
-  if (separator === -1) return { server: rest, tool: "" };
-  return { server: rest.slice(0, separator), tool: rest.slice(separator + 2) };
 }
 
 function upper(value: unknown): string {
@@ -55,6 +45,8 @@ const RESTARTABLE_API_VERSION = "apps/v1";
  * Derive the approval descriptor for a mutating tool call from its short name
  * and validated-ish input. Never throws: a missing field just yields a less
  * specific title or an omitted target (a failed backup must not block a prompt).
+ * It knows the tools of the library only; the extension describes the others,
+ * such as those of its SDK or of another MCP server.
  */
 export function describeApproval(toolName: string, input: unknown): ApprovalDescriptor {
   const args = asRecord(input);
@@ -108,6 +100,10 @@ export function describeApproval(toolName: string, input: unknown): ApprovalDesc
         target: targetOf(RESTARTABLE_API_VERSION, args.kind, args.namespace, args.name),
       };
     }
+    case "freelens_resources": {
+      // No target: the backup would show the values of a Secret before the user approved the read.
+      return { actionTitle: `READ ${upper(args.kind)}`, proposedValue: input };
+    }
     case "freelens_pod_logs": {
       // A read has no target to back up; the input itself is the whole proposal.
       return { actionTitle: "READ POD LOGS", proposedValue: input };
@@ -127,12 +123,6 @@ export function describeApproval(toolName: string, input: unknown): ApprovalDesc
       return { actionTitle: "RUN HELM", proposedValue: quoteCommand("helm", helmArgs) };
     }
     default: {
-      // External MCP tools cannot be classified: name the server and tool, and
-      // show the raw input as the whole proposal.
-      if (toolName.startsWith("mcp__")) {
-        const { server, tool } = splitMcpName(toolName);
-        return { actionTitle: "USE MCP TOOL", subtitle: `${server} / ${tool}`, proposedValue: input };
-      }
       return {
         actionTitle: `${toolName
           .replace(/^freelens_/, "")

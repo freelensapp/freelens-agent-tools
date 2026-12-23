@@ -9,7 +9,8 @@ import { type ClusterVersionClient, runClusterVersion } from "./cluster-version.
 import { type CreateResourceClient, runCreateResource } from "./create-resource.js";
 import { type DeletePodClient, deletePodSchema, runDeletePod } from "./delete-pod.js";
 import { type DeleteResourceClient, runDeleteResource } from "./delete-resource.js";
-import { LOG_BYTE_CAP, selectFields, stripManagedFields, truncateBytes } from "./format.js";
+import { LOG_BYTE_CAP, selectFields, stripManagedFields, truncateBytes, truncateStartBytes } from "./format.js";
+import { KubeRequestError } from "./kube-client.js";
 import { type PatchResourceClient, runPatchResource } from "./patch-resource.js";
 import { type PodLogsClient, runPodLogs } from "./pod-logs.js";
 import { type ResourcesClient, runResources } from "./resources.js";
@@ -29,8 +30,12 @@ const updateResourceClient = (client: { read: unknown; replace: unknown }): Upda
 const patchResourceClient = (patch: unknown): PatchResourceClient => ({ patch }) as unknown as PatchResourceClient;
 const deleteResourceClient = (client: { delete: unknown; patch: unknown }): DeleteResourceClient =>
   client as unknown as DeleteResourceClient;
-const deletePodClient = (client: { evictPod: unknown; delete: unknown; patch: unknown }): DeletePodClient =>
-  client as unknown as DeletePodClient;
+const deletePodClient = (client: {
+  evictPod: unknown;
+  delete: unknown;
+  patch: unknown;
+  read?: unknown;
+}): DeletePodClient => client as unknown as DeletePodClient;
 const rolloutRestartClient = (patch: unknown): RolloutRestartClient => ({ patch }) as unknown as RolloutRestartClient;
 
 describe("format", () => {
@@ -59,6 +64,15 @@ describe("format", () => {
 
   it("leaves short text untouched", () => {
     expect(truncateBytes("short", 100)).toBe("short");
+    expect(truncateStartBytes("short", 5)).toBe("short");
+  });
+
+  it("keeps the end when truncating the start, and does not cut a character in half", () => {
+    // The euro sign has three bytes, and four bytes from the end are in the middle of it.
+    const out = truncateStartBytes("start €end", 4);
+    expect(out).toMatch(/^\[output truncated: 12 bytes exceeded the 4-byte cap/);
+    expect(out.endsWith("\n\nend")).toBe(true);
+    expect(truncateStartBytes("start €end", 6).endsWith("\n\n€end")).toBe(true);
   });
 });
 
@@ -92,6 +106,29 @@ describe("selectFields", () => {
     expect(selectFields(object, ["spec.containers[*].image"])).toEqual({
       spec: { containers: [{ image: "nginx:1" }, { image: "nginx:2" }] },
     });
+  });
+
+  it("supports the .* wildcard over the keys of an object", () => {
+    expect(selectFields(object, ["metadata.*"])).toEqual({ metadata: object.metadata });
+    expect(selectFields(object, ["$.*.labels"])).toEqual({ metadata: { labels: object.metadata.labels } });
+    expect(selectFields(object, ["metadata[*]"])).toEqual({ metadata: object.metadata });
+    expect(selectFields(object, ["metadata.*.missing", "metadata.name.*"])).toEqual({});
+  });
+
+  it("supports the .* wildcard over the elements of an array", () => {
+    expect(selectFields(object, ["spec.containers.*.name"])).toEqual({
+      spec: { containers: [{ name: "c1" }, { name: "c2" }] },
+    });
+  });
+
+  it("leaves no null for the array elements that .* passes over", () => {
+    const deployment = {
+      spec: { initContainers: [{ name: "i1" }], containers: [{ name: "c1" }, { name: "c2", image: "nginx:2" }] },
+    };
+    expect(selectFields(deployment, ["spec.*[1].name"])).toEqual({ spec: { containers: [{ name: "c2" }] } });
+    const out = selectFields(deployment, ["spec.*[*].image"]) as typeof deployment;
+    expect(out).toEqual({ spec: { containers: [{ image: "nginx:2" }] } });
+    expect(out.spec.containers).toHaveLength(1);
   });
 
   it("supports numeric and negative indexes", () => {
@@ -226,6 +263,41 @@ describe("runResources", () => {
       namespace: "default",
       labelSelector: "app=web",
       limit: 51,
+    });
+  });
+
+  describe("for Secrets", () => {
+    const secret = {
+      apiVersion: "v1",
+      kind: "Secret",
+      metadata: { name: "db", namespace: "web", annotations: { note: "aHVudGVyMg==" } },
+      type: "Opaque",
+      data: { password: "aHVudGVyMg==" },
+    };
+    const client = resourcesClient({ read: vi.fn(async () => secret), list: vi.fn(async () => ({ items: [secret] })) });
+
+    it("lists names, types and keys without a value", async () => {
+      const out = await runResources(client, { apiVersion: "v1", kind: "Secret" });
+      expect(out).toBe(
+        "items:\n  - metadata:\n      name: db\n      namespace: web\n    type: Opaque\n    keys:\n      - password\n\n" +
+          "# Only the metadata.name, metadata.namespace, type and keys of a Secret are listed; get it by name for the rest.",
+      );
+    });
+
+    it("lists no value for a field selector or with the managed fields either", async () => {
+      const out = await runResources(client, {
+        apiVersion: "v1",
+        kind: "Secret",
+        fields: ["metadata.name", "metadata.annotations", "data.*", "keys"],
+        includeManagedFields: true,
+      });
+      expect(out).toContain("- password");
+      expect(out).not.toContain("aHVudGVyMg==");
+    });
+
+    it("returns one Secret in full", async () => {
+      const out = await runResources(client, { apiVersion: "v1", kind: "Secret", namespace: "web", name: "db" });
+      expect(out).toContain("password: aHVudGVyMg==");
     });
   });
 
@@ -365,17 +437,20 @@ describe("runPatchResource", () => {
 });
 
 describe("runDeleteResource", () => {
-  it("does a normal delete by default", async () => {
+  it("does a normal delete with background propagation by default", async () => {
     const del = vi.fn(async (..._args: unknown[]) => ({}));
     const patch = vi.fn();
     await runDeleteResource(deleteResourceClient({ delete: del, patch }), {
-      apiVersion: "v1",
-      kind: "ConfigMap",
+      apiVersion: "batch/v1",
+      kind: "Job",
       namespace: "default",
-      name: "cfg",
+      name: "backup",
     });
-    expect(del).toHaveBeenCalledTimes(1);
-    expect(del.mock.calls[0][1]).toBeUndefined();
+    expect(del).toHaveBeenCalledExactlyOnceWith(
+      { apiVersion: "batch/v1", kind: "Job", namespace: "default", name: "backup" },
+      { propagationPolicy: "Background" },
+    );
+    expect(patch).not.toHaveBeenCalled();
   });
 
   it("force-deletes with grace period 0 and background propagation", async () => {
@@ -421,28 +496,91 @@ describe("runDeletePod", () => {
     expect(evictPod).toHaveBeenCalledWith("default", "web");
   });
 
-  it("force-deletes with grace period 0", async () => {
+  it("force-deletes with grace period 0 and background propagation", async () => {
     const del = vi.fn(async (..._args: unknown[]) => ({}));
     await runDeletePod(deletePodClient({ evictPod: vi.fn(), delete: del, patch: vi.fn() }), {
       namespace: "default",
       name: "web",
       mode: "force_delete",
     });
-    expect(del).toHaveBeenCalledWith(expect.objectContaining({ kind: "Pod", name: "web" }), { gracePeriodSeconds: 0 });
+    expect(del).toHaveBeenCalledWith(expect.objectContaining({ kind: "Pod", name: "web" }), {
+      gracePeriodSeconds: 0,
+      propagationPolicy: "Background",
+    });
   });
 
-  it("clears finalizers with a merge patch, then deletes, for delete_with_finalizers", async () => {
-    const patch = vi.fn(async (..._args: unknown[]) => ({}));
-    const del = vi.fn(async (..._args: unknown[]) => ({}));
-    await runDeletePod(deletePodClient({ evictPod: vi.fn(), delete: del, patch }), {
-      namespace: "default",
-      name: "web",
-      mode: "delete_with_finalizers",
-    });
+  describe("delete_with_finalizers", () => {
     const ref = { apiVersion: "v1", kind: "Pod", namespace: "default", name: "web" };
-    expect(patch).toHaveBeenCalledWith(ref, { metadata: { finalizers: [] } }, "merge");
-    expect(del).toHaveBeenCalledWith(ref);
-    expect(patch.mock.invocationCallOrder[0]).toBeLessThan(del.mock.invocationCallOrder[0]);
+    const pod = (uid: string, metadata = {}) => ({ metadata: { name: "web", uid, ...metadata } });
+    const notFound = () => new KubeRequestError('pods "web" not found', 404);
+
+    /** A client whose reads answer with `reads` in turn; an error is thrown. */
+    const cluster = (...reads: unknown[]) => {
+      const patch = vi.fn(async (..._args: unknown[]): Promise<unknown> => pod("uid-1"));
+      const del = vi.fn(async (..._args: unknown[]): Promise<unknown> => ({}));
+      const read = vi.fn(async (..._args: unknown[]) => {
+        const answer = reads.shift();
+        if (answer instanceof Error) throw answer;
+        return answer;
+      });
+      const client = deletePodClient({ evictPod: vi.fn(), delete: del, patch, read });
+      const run = () => runDeletePod(client, { namespace: "default", name: "web", mode: "delete_with_finalizers" });
+      return { patch, del, read, run };
+    };
+
+    it("clears the finalizers with a merge patch, deletes the pod and checks that it is gone", async () => {
+      const { patch, del, read, run } = cluster(pod("uid-1"), notFound());
+      expect(await run()).toBe('Cleared finalizers and deleted pod "web" in namespace "default".');
+      expect(patch).toHaveBeenCalledExactlyOnceWith(ref, { metadata: { finalizers: [] } }, "merge");
+      expect(del).toHaveBeenCalledExactlyOnceWith(ref, { gracePeriodSeconds: 0, propagationPolicy: "Background" });
+      expect(patch.mock.invocationCallOrder[0]).toBeLessThan(del.mock.invocationCallOrder[0]);
+      expect(del.mock.invocationCallOrder[0]).toBeLessThan(read.mock.invocationCallOrder[1]);
+    });
+
+    it("reports a terminating pod as deleted when it is gone with its finalizers", async () => {
+      const { del, run } = cluster(notFound(), notFound());
+      expect(await run()).toBe('Cleared finalizers and deleted pod "web" in namespace "default".');
+      expect(del).not.toHaveBeenCalled();
+    });
+
+    it("takes a pod that is gone before the delete reaches it for deleted", async () => {
+      const { del, run } = cluster(pod("uid-1"), notFound());
+      del.mockRejectedValueOnce(notFound());
+      expect(await run()).toBe('Cleared finalizers and deleted pod "web" in namespace "default".');
+    });
+
+    it("does not delete a new pod with the same name", async () => {
+      const { del, run } = cluster(pod("uid-2"), pod("uid-2"));
+      expect(await run()).toMatch(/deleted pod "web" .* A new pod with the same name has been created in its place\.$/);
+      expect(del).not.toHaveBeenCalled();
+    });
+
+    it("fails when the pod is still there", async () => {
+      const left = pod("uid-1", { deletionTimestamp: "2026-01-01T00:00:00Z", finalizers: ["example.com/a"] });
+      await expect(cluster(pod("uid-1"), left).run()).rejects.toThrow(
+        "still there after it was deleted: it is terminating since 2026-01-01T00:00:00Z, and its finalizers are: example.com/a.",
+      );
+    });
+
+    it("tells that the finalizers are cleared when the delete fails", async () => {
+      const { del, run } = cluster(pod("uid-1"));
+      del.mockRejectedValueOnce(new KubeRequestError("pods is forbidden", 403));
+      await expect(run()).rejects.toThrow(
+        'Cleared finalizers of pod "web" in namespace "default", but did not delete it: pods is forbidden',
+      );
+    });
+
+    it("tells when it could not check whether the pod is gone", async () => {
+      const out = await cluster(pod("uid-1"), new Error("timed out")).run();
+      expect(out).toContain("could not check whether it is gone: timed out");
+    });
+
+    it("deletes nothing when the finalizers cannot be cleared", async () => {
+      const { patch, del, run } = cluster();
+      patch.mockRejectedValueOnce(notFound());
+      await expect(run()).rejects.toThrow('pods "web" not found');
+      expect(del).not.toHaveBeenCalled();
+    });
   });
 });
 
@@ -497,10 +635,14 @@ describe("runPodLogs", () => {
     expect(out).toBe("error: boom");
   });
 
-  it("caps oversized log output", async () => {
-    const podLog = vi.fn(async () => "y".repeat(LOG_BYTE_CAP + 5000));
+  it("keeps the newest lines of a log over the cap", async () => {
+    const lines = Array.from({ length: 6000 }, (_, index) => `line ${index} of the log`);
+    const podLog = vi.fn(async () => lines.join("\n"));
     const out = await runPodLogs(podLogsClient(podLog), { namespace: "default", name: "web" });
-    expect(out).toContain("truncated");
+    expect(out).toMatch(/^\[output truncated: /);
+    expect(out).toContain("line 5998 of the log\nline 5999 of the log");
+    expect(out).not.toContain("line 0 of the log");
+    expect(Buffer.byteLength(out)).toBeLessThan(LOG_BYTE_CAP + 200);
   });
 
   it("reports an invalid grep pattern", async () => {
@@ -580,7 +722,36 @@ describe("runWarningEvents", () => {
       namespace: undefined,
       fieldSelector: "type=Warning",
     });
-    expect(out.indexOf("new")).toBeLessThan(out.indexOf("old"));
+    expect(out).toBe(
+      "2 warning event(s) across all namespaces, by the time each was last seen:\n" +
+        "- 2020-01-02T00:00:00Z [b] Pod/new: Failed - newer\n" +
+        "- 2020-01-01T00:00:00Z [a] Pod/old: BackOff - older",
+    );
+  });
+
+  it("gives the time an event was last seen, whichever field has it", async () => {
+    const event = (name: string, fields: object) => ({ involvedObject: { kind: "Pod", name }, ...fields });
+    const items = [
+      event("none", {}),
+      event("created", { metadata: { creationTimestamp: "2020-01-01T00:00:00Z" } }),
+      event("first", { lastTimestamp: null, eventTime: null, firstTimestamp: "2020-01-02T00:00:00Z" }),
+      event("single", { lastTimestamp: null, eventTime: "2020-01-03T00:00:00.000000Z" }),
+      event("series", {
+        lastTimestamp: null,
+        eventTime: "2020-01-01T00:00:00.000000Z",
+        series: { count: 7, lastObservedTime: "2020-01-04T00:00:00.000000Z" },
+      }),
+      event("last", { count: 3, firstTimestamp: "2020-01-01T00:00:00Z", lastTimestamp: "2020-01-05T00:00:00Z" }),
+    ];
+    const out = await runWarningEvents(warningEventsClient(vi.fn(async () => ({ items }))), {});
+    expect(out.split("\n").slice(1)).toEqual([
+      "- 2020-01-05T00:00:00Z [-] Pod/last: - (x3) - ",
+      "- 2020-01-04T00:00:00.000000Z [-] Pod/series: - (x7) - ",
+      "- 2020-01-03T00:00:00.000000Z [-] Pod/single: - - ",
+      "- 2020-01-02T00:00:00Z [-] Pod/first: - - ",
+      "- 2020-01-01T00:00:00Z [-] Pod/created: - - ",
+      "- unknown time [-] Pod/none: - - ",
+    ]);
   });
 
   it("scopes to a namespace when provided", async () => {

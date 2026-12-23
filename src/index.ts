@@ -4,6 +4,7 @@
  */
 
 export {
+  type AgentInfo,
   type AppContext,
   appInfoSchema,
   type ExtensionInfo,
@@ -28,6 +29,7 @@ export { type PatchResourceInput, patchResourceSchema, runPatchResource } from "
 export { DEFAULT_POD_LOGS_TAIL_LINES, type PodLogsInput, podLogsSchema, runPodLogs } from "./pod-logs.js";
 export { type ResourcesInput, resourcesSchema, runResources } from "./resources.js";
 export { type RolloutRestartInput, rolloutRestartSchema, runRolloutRestart } from "./rollout-restart.js";
+export { isSensitiveRead, maskSecretValues } from "./secrets.js";
 export {
   isKnownToolName,
   isMutatingToolName,

@@ -12,7 +12,14 @@ export const appInfoSchema = {};
 export interface ExtensionInfo {
   name: string;
   version: string;
-  claudeCodeVersion?: string;
+  /** The agent that runs the chat, such as Claude Code, when the extension wants the model to know it. */
+  agent?: AgentInfo;
+}
+
+export interface AgentInfo {
+  name: string;
+  /** Absent when the extension could not find it out, which the result says. */
+  version?: string;
 }
 
 /** The namespace filter of a cluster in Freelens. It lives in the renderer, so the extension passes it. */
@@ -83,7 +90,7 @@ export async function runAppInfo(clusterId: string, { extension, namespaces }: A
     `- issue tracker: ${Common.App.issuesTrackerUrl}`,
     "",
     `This chat: ${extension.name} ${extension.version}`,
-    `- Claude Code: ${extension.claudeCodeVersion ?? "unknown version"}`,
+    ...(extension.agent ? [`- ${extension.agent.name}: ${extension.agent.version ?? "unknown version"}`] : []),
     "",
     others.length > 0
       ? "Other enabled extensions (Freelens does not tell their versions):"

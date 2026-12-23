@@ -104,9 +104,10 @@ function parseFilter(inner: string, raw: string): Segment {
 
 /**
  * Parse a JSONPath-subset selector into segments. Supports dot-separated keys,
- * `[*]` array wildcards, numeric (incl. negative) indexes, bracketed quoted
- * keys for dotted label keys, and `[?(@.key == 'value')]` filters. Tolerates a
- * leading `$.` and a `{...}` wrapper. Throws a readable error on malformed input.
+ * `.*` and `[*]` wildcards over the keys of an object or the elements of an
+ * array, numeric (incl. negative) indexes, bracketed quoted keys for dotted
+ * label keys, and `[?(@.key == 'value')]` filters. Tolerates a leading `$.` and
+ * a `{...}` wrapper. Throws a readable error on malformed input.
  */
 function parseSelector(raw: string): Segment[] {
   let source = raw.trim();
@@ -142,7 +143,7 @@ function parseSelector(raw: string): Segment[] {
     let j = i;
     while (j < source.length && source[j] !== "." && source[j] !== "[") j++;
     const key = source.slice(i, j);
-    if (key) segments.push({ type: "key", key });
+    if (key) segments.push(key === "*" ? { type: "wildcard" } : { type: "key", key });
     i = j;
   }
 
@@ -201,6 +202,13 @@ function extract(value: unknown, segments: Segment[]): unknown | typeof NO_MATCH
       return child === NO_MATCH ? NO_MATCH : { [seg.key]: child };
     }
     return NO_MATCH;
+  }
+
+  if (seg.type === "wildcard" && isPlainObject(value)) {
+    const entries = Object.entries(value)
+      .map(([key, child]) => [key, extract(child, rest)] as const)
+      .filter(([, child]) => child !== NO_MATCH);
+    return entries.length > 0 ? Object.fromEntries(entries) : NO_MATCH;
   }
 
   if (!Array.isArray(value)) return NO_MATCH;
@@ -290,4 +298,21 @@ export function truncateBytes(text: string, maxBytes: number): string {
   if (buf.byteLength <= maxBytes) return text;
   const kept = buf.subarray(0, maxBytes).toString("utf8");
   return `${kept}\n\n... [output truncated: ${buf.byteLength} bytes exceeded the ${maxBytes}-byte cap]`;
+}
+
+/**
+ * The end of `text`, at most `maxBytes` (UTF-8) of it, after a note when the
+ * start was dropped. The cut is between two characters, but can be in the
+ * middle of a line: a single line can be longer than the cap.
+ */
+export function truncateStartBytes(text: string, maxBytes: number): string {
+  const buf = Buffer.from(text, "utf8");
+  if (buf.byteLength <= maxBytes) return text;
+  let start = buf.byteLength - maxBytes;
+  // A byte 10xxxxxx continues a character that began before the cut.
+  while ((buf[start] & 0xc0) === 0x80) start++;
+  return (
+    `[output truncated: ${buf.byteLength} bytes exceeded the ${maxBytes}-byte cap; ` +
+    `the start is left out, and the first line may be incomplete] ...\n\n${buf.toString("utf8", start)}`
+  );
 }

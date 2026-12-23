@@ -94,8 +94,9 @@ const text = await runKubectl(cli, { args: ["get", "pods"] });
 agent.
 
 `runAppInfo` takes the id of the cluster, and what only the extension knows:
-its own name and version, and the namespaces selected in the filter of
-Freelens, which its renderer has to pass to the main process.
+its own name and version, those of its agent if the model should know them, and
+the namespaces selected in the filter of Freelens, which its renderer has to
+pass to the main process.
 
 ### Approvals
 
@@ -109,11 +110,45 @@ so the extension has to decide before that. The library tells what a call does:
   resource.
 - `isDestructiveCall(name, input)` tells whether a call of a mutating tool
   deletes something, or cannot be told from one that does.
+- `isSensitiveRead(name, input)` tells whether a call reads the values of a
+  Secret, see below.
 - `describeApproval(name, input)` describes a call for the user: its title, the
   proposed manifest or command, and the resource to back up.
 
 All of them take the name of a tool as in the table, so an extension removes a
-prefix that the SDK of its agent adds.
+prefix that the SDK of its agent adds. They know the tools of the library only:
+an extension that offers others, such as those of an MCP server the user
+configured, classifies and describes them itself.
+
+### Secrets
+
+A read by an agent sends what it reads to the provider of the model, and may
+store it in the transcript. The tools therefore treat the values of Secrets as
+follows, and the extension does the rest:
+
+- `freelens_resources` returns one Secret in full, and a list of Secrets with
+  only their names, types and keys.
+- `isSensitiveRead(name, input)` marks a call of `freelens_resources` for one
+  Secret, and a call of `kubectl get` or `kubectl describe` that names Secrets.
+  The tool runs such a call as any other, and `isReadOnlyCliCall` still takes
+  one of `kubectl` for a read, so the extension checks the mark first and asks
+  the user.
+- `maskSecretValues(secret)` returns a copy of a Secret, or of a patch of one,
+  with a mask in place of every value. It is for what the user sees, such as the
+  call in the chat. Never give the masked copy to the model: it would write the
+  mask to the cluster when it updates the Secret.
+
+**The mark does not protect Secrets.** It covers the obvious reads only, and the
+same values can come out of calls it does not mark:
+
+- `helm get values`, `helm get manifest` and `helm get all`
+- `kubectl exec`, and whatever else runs in a container that has the Secret
+- a `kubectl` command that changes a Secret and prints it, as with `-o yaml`, and
+  `kubectl apply view-last-applied`
+- the log of a pod, a ConfigMap, or any other resource that holds a copy
+
+These go through the approval of their own commands, if they have one. Only a
+user of the cluster without the right to read Secrets keeps an agent from them.
 
 ### Other functions
 
