@@ -94,8 +94,9 @@ const text = await runKubectl(cli, { args: ["get", "pods"] });
 agent.
 
 `runAppInfo` takes the id of the cluster, and what only the extension knows:
-its own name and version, and the namespaces selected in the filter of
-Freelens, which its renderer has to pass to the main process.
+its own name and version, those of its agent if the model should know them, and
+the namespaces selected in the filter of Freelens, which its renderer has to
+pass to the main process.
 
 ### Approvals
 

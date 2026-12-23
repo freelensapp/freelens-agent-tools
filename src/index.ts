@@ -4,6 +4,7 @@
  */
 
 export {
+  type AgentInfo,
   type AppContext,
   appInfoSchema,
   type ExtensionInfo,
