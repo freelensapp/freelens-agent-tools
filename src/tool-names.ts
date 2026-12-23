@@ -43,7 +43,8 @@ export const TOOL_DESCRIPTIONS: Record<string, string> = {
     "List or get Kubernetes resources of any kind (built-in or CRD). Returns YAML with managedFields stripped.",
   freelens_pod_logs:
     "Fetch a snapshot of a pod's logs, optionally filtered by a regex. Of a log over 50 KB only the end is returned.",
-  freelens_warning_events: "List Warning-type events across the cluster or a namespace, most recent first.",
+  freelens_warning_events:
+    "List Warning-type events across the cluster or a namespace, with the time each was last seen, most recent first.",
   freelens_cluster_version: "Report the Kubernetes API server version (gitVersion, major/minor, platform, buildDate).",
   freelens_app_info:
     "Describe the Freelens application this chat runs in: its version, the operating system, the names of the " +

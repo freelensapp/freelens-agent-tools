@@ -687,7 +687,36 @@ describe("runWarningEvents", () => {
       namespace: undefined,
       fieldSelector: "type=Warning",
     });
-    expect(out.indexOf("new")).toBeLessThan(out.indexOf("old"));
+    expect(out).toBe(
+      "2 warning event(s) across all namespaces, by the time each was last seen:\n" +
+        "- 2020-01-02T00:00:00Z [b] Pod/new: Failed - newer\n" +
+        "- 2020-01-01T00:00:00Z [a] Pod/old: BackOff - older",
+    );
+  });
+
+  it("gives the time an event was last seen, whichever field has it", async () => {
+    const event = (name: string, fields: object) => ({ involvedObject: { kind: "Pod", name }, ...fields });
+    const items = [
+      event("none", {}),
+      event("created", { metadata: { creationTimestamp: "2020-01-01T00:00:00Z" } }),
+      event("first", { lastTimestamp: null, eventTime: null, firstTimestamp: "2020-01-02T00:00:00Z" }),
+      event("single", { lastTimestamp: null, eventTime: "2020-01-03T00:00:00.000000Z" }),
+      event("series", {
+        lastTimestamp: null,
+        eventTime: "2020-01-01T00:00:00.000000Z",
+        series: { count: 7, lastObservedTime: "2020-01-04T00:00:00.000000Z" },
+      }),
+      event("last", { count: 3, firstTimestamp: "2020-01-01T00:00:00Z", lastTimestamp: "2020-01-05T00:00:00Z" }),
+    ];
+    const out = await runWarningEvents(warningEventsClient(vi.fn(async () => ({ items }))), {});
+    expect(out.split("\n").slice(1)).toEqual([
+      "- 2020-01-05T00:00:00Z [-] Pod/last: - (x3) - ",
+      "- 2020-01-04T00:00:00.000000Z [-] Pod/series: - (x7) - ",
+      "- 2020-01-03T00:00:00.000000Z [-] Pod/single: - - ",
+      "- 2020-01-02T00:00:00Z [-] Pod/first: - - ",
+      "- 2020-01-01T00:00:00Z [-] Pod/created: - - ",
+      "- unknown time [-] Pod/none: - - ",
+    ]);
   });
 
   it("scopes to a namespace when provided", async () => {
