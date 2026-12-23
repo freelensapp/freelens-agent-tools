@@ -13,6 +13,7 @@ bundles it at build time and wraps the functions for the SDK of its agent.
 - npm package: `@freelensapp/agent-tools`, public
 - License: MIT
 - Host API: `@freelensapp/extensions`, a peer dependency
+- Schemas of the tools: `zod`, a peer dependency
 
 It is a library and not an extension: Freelens does not load it, and it has no
 `engines.freelens`. Extensions cannot depend on one another in Freelens, so
@@ -45,6 +46,39 @@ pnpm pack:dev         # bumps the prerelease version, builds and packs
 Run them through `mise exec --` in a shell without mise activated, so that they
 use the Node.js of `mise.toml`.
 
+## Structure
+
+The tools come from `src/main/tools` of
+[freelens-for-claude-extension](https://github.com/freelensapp/freelens-for-claude-extension).
+
+| Module                                 | Holds                                                             |
+| -------------------------------------- | ----------------------------------------------------------------- |
+| `tool-names.ts`                        | the names of the tools, their descriptions, reads and mutations   |
+| `resources.ts`, `pod-logs.ts`, ...     | one tool each: its schema, the type of its input and its function |
+| `kubectl.ts`, `helm.ts`, `cli-exec.ts` | the two command-line tools and the runner they share              |
+| `kube-client.ts`                       | the client of a cluster, on `KubeJsonApi` of the host             |
+| `cluster.ts`                           | the check that a cluster is connected                             |
+| `format.ts`                            | YAML, field selectors and the truncation of results               |
+| `cli-read-only.ts`, `destructive.ts`   | what a call does: a read, an edit or a destructive change         |
+| `approval.ts`                          | the description of a call for an approval                         |
+
+A tool is a schema, an object of zod types, and a function `run...` that takes
+the client of a cluster and the input and returns the text for the model. A new
+tool needs its name in `READ_ONLY_TOOL_NAMES` or `MUTATING_TOOL_NAMES`, its
+description in `TOOL_DESCRIPTIONS` and, when it is a mutation, a case in
+`describeApproval` and a decision in `isDestructiveCall`, which takes a tool it
+does not know for one that is not destructive.
+
+The classification guards the cluster in every extension. A `kubectl` or
+`helm` call is a read only when its command and all its flags are on the lists
+of `cli-read-only.ts`. Any other command is destructive unless
+`destructive.ts` lists it as a change that can be undone; the flags that make
+such a change destructive are listed there too, so an unknown flag does not.
+Test every entry you add.
+
+The names and descriptions reach the model, so a change of one is a change of
+behavior.
+
 ## Rules of the Library
 
 - **Main process only.** The code runs in Node, in the main process of
@@ -52,11 +86,14 @@ use the Node.js of `mise.toml`.
   `@freelensapp/extensions` and never uses `Renderer`, which the main process
   does not have.
 - **The cluster is a parameter.** Every function that reaches a cluster takes
-  its id. None picks an active cluster or remembers the last one: the
-  conversation of an agent belongs to the extension, and so does the choice.
+  its id, or the client that `getKubeClient` returns for the id. None picks an
+  active cluster or remembers the last one: the conversation of an agent belongs
+  to the extension, and so does the choice.
 - **Check the connection first.** A function that reaches a cluster calls
-  `ensureClusterConnected` before anything else. A request to a cluster that is
-  not connected would make Freelens start its proxy without the user asking.
+  `ensureClusterConnected` before anything else. The client does so before every
+  request, and `runKubectl` and `runHelm` before they ask the host for a
+  binary. A request to a cluster that is not connected would make Freelens start
+  its proxy without the user asking.
 - **No SDK of an agent.** The library does not depend on the SDK of any vendor
   and exports nothing in the shape of one. Each extension wraps the functions
   for its own.
@@ -86,11 +123,11 @@ version the library compiles against, so code can come to need a newer one
 without any check failing: raise the lower bound of the range together with
 such a change.
 
-A library whose objects an extension passes in or gets back, such as a schema
-library, belongs in `peerDependencies` too, as two copies of it do not
-recognize each other's objects. Every other runtime library goes into
-`dependencies`, with a range, so that an extension that has it already bundles
-one copy.
+A library whose objects an extension passes in or gets back belongs in
+`peerDependencies` too, as two copies of it do not recognize each other's
+objects. That is `zod`, whose types make up the schemas of the tools. Every
+other runtime library goes into `dependencies`, with a range, so that an
+extension that has it already bundles one copy.
 
 Renovate takes the versions of the devDependencies from the catalog of
 Freelens, as it does in the extensions. A library that is not in that catalog,

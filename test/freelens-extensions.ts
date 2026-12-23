@@ -15,6 +15,16 @@
 import { vi } from "vitest";
 
 export const Common = {
+  App: {
+    appName: "Freelens",
+    version: "2.2.0",
+    isMac: false,
+    isWindows: false,
+    isFlatpak: false,
+    isSnap: false,
+    issuesTrackerUrl: "https://github.com/freelensapp/freelens/issues",
+    getEnabledExtensions: vi.fn<() => string[]>(() => []),
+  },
   Clusters: {
     ClusterConnectionStatus: {
       CONNECTING: "connecting",
@@ -23,10 +33,24 @@ export const Common = {
       DISCONNECTING: "disconnecting",
     },
   },
+  logger: {
+    info: vi.fn(),
+    warn: vi.fn(),
+  },
 };
 
 export const Main = {
   Catalog: {
     getClusterById: vi.fn(),
+  },
+  K8sApi: {
+    KubeJsonApi: {
+      forCluster: vi.fn(),
+    },
+  },
+  Shell: {
+    getKubectlPath: vi.fn(),
+    getHelmPath: vi.fn(),
+    getEnvironment: vi.fn(),
   },
 };

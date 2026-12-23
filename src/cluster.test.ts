@@ -27,6 +27,11 @@ describe("ensureClusterConnected", () => {
     expect(() => ensureClusterConnected("id")).toThrow('Cluster "id" is not registered in Freelens.');
   });
 
+  it("refuses a cluster that is no longer registered by its known name", () => {
+    getClusterById.mockReturnValue(undefined);
+    expect(() => ensureClusterConnected("id", "dev")).toThrow('Cluster "dev" is no longer registered in Freelens.');
+  });
+
   it.each([
     ClusterConnectionStatus.CONNECTING,
     ClusterConnectionStatus.DISCONNECTED,

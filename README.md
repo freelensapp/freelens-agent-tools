@@ -21,30 +21,121 @@ version 1.0.0.
 ## Requirements
 
 - An extension for Freelens 2.0.0 or newer, with `@freelensapp/extensions`
+- `zod` 4, of which the extension and the library share one copy
 
 ## Installation
 
 ```sh
-pnpm add -D @freelensapp/agent-tools
+pnpm add -D @freelensapp/agent-tools zod
 ```
 
 Bundle it into the main entry of the extension, as any other library.
 
+## Tools
+
+| Name                       | Schema                 | Function            | What it does                                        |
+| -------------------------- | ---------------------- | ------------------- | --------------------------------------------------- |
+| `freelens_resources`       | `resourcesSchema`      | `runResources`      | Lists or gets resources of any kind, as YAML        |
+| `freelens_pod_logs`        | `podLogsSchema`        | `runPodLogs`        | Reads the log of a pod                              |
+| `freelens_warning_events`  | `warningEventsSchema`  | `runWarningEvents`  | Lists the warning events                            |
+| `freelens_cluster_version` | `clusterVersionSchema` | `runClusterVersion` | Reports the version of the API server               |
+| `freelens_app_info`        | `appInfoSchema`        | `runAppInfo`        | Describes Freelens, the extension and the cluster   |
+| `freelens_create_resource` | `createResourceSchema` | `runCreateResource` | Creates a resource from a manifest                  |
+| `freelens_update_resource` | `updateResourceSchema` | `runUpdateResource` | Replaces a resource with a manifest                 |
+| `freelens_patch_resource`  | `patchResourceSchema`  | `runPatchResource`  | Patches a resource or its subresource               |
+| `freelens_delete_resource` | `deleteResourceSchema` | `runDeleteResource` | Deletes a resource or clears its finalizers         |
+| `freelens_delete_pod`      | `deletePodSchema`      | `runDeletePod`      | Evicts or deletes a pod                             |
+| `freelens_rollout_restart` | `rolloutRestartSchema` | `runRolloutRestart` | Restarts a Deployment, a DaemonSet or a StatefulSet |
+| `freelens_kubectl`         | `kubectlSchema`        | `runKubectl`        | Runs `kubectl` with the arguments, without a shell  |
+| `freelens_helm`            | `helmSchema`           | `runHelm`           | Runs `helm` with the arguments, without a shell     |
+
+The descriptions for the model are in `TOOL_DESCRIPTIONS`, by the name of the
+tool. `READ_ONLY_TOOL_NAMES` and `MUTATING_TOOL_NAMES` list the names. An
+extension offers the tools it wants.
+
 ## Usage
 
+A schema is an object of zod types, and a function takes the client of a
+cluster and the input of the call. It returns the text for the model, or throws
+an error whose message is meant for the model. The extension wraps both for the
+SDK of its agent:
+
 ```ts
-import { ensureClusterConnected, stripManagedFields, toYaml } from "@freelensapp/agent-tools";
+import { getKubeClient, resourcesSchema, runResources, TOOL_DESCRIPTIONS } from "@freelensapp/agent-tools";
+import { z } from "zod";
 
-ensureClusterConnected(clusterId);
+const client = getKubeClient(clusterId);
 
-const text = toYaml(stripManagedFields(resource));
+const tool = {
+  name: "freelens_resources",
+  description: TOOL_DESCRIPTIONS.freelens_resources,
+  inputSchema: z.object(resourcesSchema),
+  run: (input) => runResources(client, input),
+};
 ```
+
+`getKubeClient(clusterId)` returns the client of a cluster, which refuses every
+request while the cluster is not connected in Freelens. `disposeKubeClient`
+drops it when the extension no longer needs it.
+
+`runKubectl` and `runHelm` take the cluster and a `ProcessRegistry` instead of
+the client:
+
+```ts
+import { ProcessRegistry, runKubectl } from "@freelensapp/agent-tools";
+
+const registry = new ProcessRegistry();
+const cli = { clusterId, ensureConnected: client.ensureConnected, registry };
+
+const text = await runKubectl(cli, { args: ["get", "pods"] });
+```
+
+`registry.killAll()` ends the running commands, for when the user stops the
+agent.
+
+`runAppInfo` takes the id of the cluster, and what only the extension knows:
+its own name and version, and the namespaces selected in the filter of
+Freelens, which its renderer has to pass to the main process.
+
+### Approvals
+
+**A tool never asks for approval.** It runs as soon as its function is called,
+so the extension has to decide before that. The library tells what a call does:
+
+- `isMutatingToolName(name)` tells whether a tool can change the cluster.
+- `isReadOnlyCliCall(name, input)` tells whether a call of `kubectl` or `helm`
+  only reads.
+- `isEditCall(name)` tells whether a call creates, updates or patches a
+  resource.
+- `isDestructiveCall(name, input)` tells whether a call of a mutating tool
+  deletes something, or cannot be told from one that does.
+- `describeApproval(name, input)` describes a call for the user: its title, the
+  proposed manifest or command, and the resource to back up.
+
+All of them take the name of a tool as in the table, so an extension removes a
+prefix that the SDK of its agent adds.
+
+### Other functions
 
 - `ensureClusterConnected(clusterId)` throws an error with a message for the
   model when the cluster is not registered in Freelens or not connected.
 - `stripManagedFields(resource)` returns a resource, or a list of them, without
   `metadata.managedFields`.
 - `toYaml(value)` serializes a resource, or a list of them, to YAML.
+
+### Tests of an extension
+
+Vitest loads a package from `node_modules` as it is, so an alias that replaces
+`@freelensapp/extensions` with a stub does not reach the library, and importing
+it throws. Let Vitest process the library too:
+
+```ts
+export default defineConfig({
+  test: {
+    server: { deps: { inline: ["@freelensapp/agent-tools"] } },
+  },
+});
+```
 
 ## Build from the source
 
