@@ -365,17 +365,20 @@ describe("runPatchResource", () => {
 });
 
 describe("runDeleteResource", () => {
-  it("does a normal delete by default", async () => {
+  it("does a normal delete with background propagation by default", async () => {
     const del = vi.fn(async (..._args: unknown[]) => ({}));
     const patch = vi.fn();
     await runDeleteResource(deleteResourceClient({ delete: del, patch }), {
-      apiVersion: "v1",
-      kind: "ConfigMap",
+      apiVersion: "batch/v1",
+      kind: "Job",
       namespace: "default",
-      name: "cfg",
+      name: "backup",
     });
-    expect(del).toHaveBeenCalledTimes(1);
-    expect(del.mock.calls[0][1]).toBeUndefined();
+    expect(del).toHaveBeenCalledExactlyOnceWith(
+      { apiVersion: "batch/v1", kind: "Job", namespace: "default", name: "backup" },
+      { propagationPolicy: "Background" },
+    );
+    expect(patch).not.toHaveBeenCalled();
   });
 
   it("force-deletes with grace period 0 and background propagation", async () => {
@@ -421,14 +424,17 @@ describe("runDeletePod", () => {
     expect(evictPod).toHaveBeenCalledWith("default", "web");
   });
 
-  it("force-deletes with grace period 0", async () => {
+  it("force-deletes with grace period 0 and background propagation", async () => {
     const del = vi.fn(async (..._args: unknown[]) => ({}));
     await runDeletePod(deletePodClient({ evictPod: vi.fn(), delete: del, patch: vi.fn() }), {
       namespace: "default",
       name: "web",
       mode: "force_delete",
     });
-    expect(del).toHaveBeenCalledWith(expect.objectContaining({ kind: "Pod", name: "web" }), { gracePeriodSeconds: 0 });
+    expect(del).toHaveBeenCalledWith(expect.objectContaining({ kind: "Pod", name: "web" }), {
+      gracePeriodSeconds: 0,
+      propagationPolicy: "Background",
+    });
   });
 
   it("clears finalizers with a merge patch, then deletes, for delete_with_finalizers", async () => {
@@ -441,7 +447,7 @@ describe("runDeletePod", () => {
     });
     const ref = { apiVersion: "v1", kind: "Pod", namespace: "default", name: "web" };
     expect(patch).toHaveBeenCalledWith(ref, { metadata: { finalizers: [] } }, "merge");
-    expect(del).toHaveBeenCalledWith(ref);
+    expect(del).toHaveBeenCalledWith(ref, { propagationPolicy: "Background" });
     expect(patch.mock.invocationCallOrder[0]).toBeLessThan(del.mock.invocationCallOrder[0]);
   });
 });

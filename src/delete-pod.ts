@@ -36,11 +36,11 @@ export async function runDeletePod(client: DeletePodClient, input: DeletePodInpu
   }
 
   if (mode === "force_delete") {
-    await client.delete(ref, { gracePeriodSeconds: 0 });
+    await client.delete(ref, { gracePeriodSeconds: 0, propagationPolicy: "Background" });
     return `Force-deleted pod "${name}" in namespace "${namespace}".`;
   }
 
   await client.patch(ref, { metadata: { finalizers: [] } }, "merge");
-  await client.delete(ref);
+  await client.delete(ref, { propagationPolicy: "Background" });
   return `Cleared finalizers and deleted pod "${name}" in namespace "${namespace}".`;
 }
