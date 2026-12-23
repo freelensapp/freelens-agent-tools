@@ -5,6 +5,7 @@
 
 import { z } from "zod";
 import { LOG_BYTE_CAP, truncateStartBytes } from "./format.js";
+import { grepLines } from "./grep-lines.js";
 
 import type { KubeRequests } from "./kube-client.js";
 
@@ -49,10 +50,9 @@ export async function runPodLogs(
   const { namespace, name, container, grep, previous, timestamps } = input;
   const tailLines = input.tailLines ?? defaultTailLines;
 
-  let regex: RegExp | undefined;
   if (grep) {
     try {
-      regex = new RegExp(grep);
+      new RegExp(grep);
     } catch (error) {
       return `Invalid grep pattern: ${error instanceof Error ? error.message : String(error)}`;
     }
@@ -74,8 +74,8 @@ export async function runPodLogs(
   }
 
   let lines = raw.split("\n");
-  if (regex) {
-    lines = lines.filter((line) => regex.test(line));
+  if (grep) {
+    lines = await grepLines(lines, grep);
     if (lines.length === 0) {
       return `No log lines matched /${grep}/ for pod "${name}".`;
     }
