@@ -11,12 +11,15 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
+      "freelens-source": "./src/index.ts",
       "default": "./dist/index.js"
     },
     "./package.json": "./package.json"
   },
   "files": [
-    "dist/**/*"
+    "dist/**/*",
+    "src/**/*.ts",
+    "!src/**/*.test.ts"
   ],
   "engines": {
     "node": ">= 24.0.0"

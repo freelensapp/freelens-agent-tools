@@ -163,8 +163,15 @@ extension bundles the library, and separate modules with
 
 - Relative imports carry the `.js` extension, as Node requires of ES modules.
   `module: NodeNext` fails the type check without it.
-- The source maps carry the sources (`inlineSources`), as `src/` is not in the
-  package.
+- The package carries `src/`, without the tests, next to `dist/`. The
+  declaration maps lead "Go to Definition" in an extension to it.
+- `exports` offers the sources under the condition `freelens-source`, for a
+  bundler only. Vite does not read the source maps of a dependency, so without
+  the condition the map of the bundle of an extension shows the JavaScript of
+  `dist/`. `types` stays the first condition and names the declarations, and the
+  sources stay out of `dist/`, as TypeScript prefers a `.ts` to the `.d.ts` next
+  to it: otherwise the type check of an extension would check the sources under
+  its own options, as `skipLibCheck` covers declarations only.
 - `pnpm build` clears `dist/` first, so that a removed module does not stay in
   the package.
 

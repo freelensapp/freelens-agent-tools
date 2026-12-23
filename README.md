@@ -174,6 +174,19 @@ export default defineConfig({
 });
 ```
 
+### Debugging in an extension
+
+The package carries its TypeScript sources too. To see them in a debugger, let
+Vite bundle them in place of the JavaScript, in the build of the main entry:
+
+```js
+import { defaultServerConditions, defineConfig } from "vite";
+
+export default defineConfig({
+  resolve: { conditions: ["freelens-source", ...defaultServerConditions] },
+});
+```
+
 ## Build from the source
 
 Install the Node.js version of `.nvmrc` and [pnpm](https://pnpm.io/installation),
