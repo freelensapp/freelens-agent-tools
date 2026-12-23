@@ -59,6 +59,7 @@ The tools come from `src/main/tools` of
 | `kube-client.ts`                       | the client of a cluster, on `KubeJsonApi` of the host             |
 | `cluster.ts`                           | the check that a cluster is connected                             |
 | `format.ts`                            | YAML, field selectors and the truncation of results               |
+| `cli-flags.ts`                         | how a `kubectl` or `helm` call is matched with a list of flags    |
 | `cli-read-only.ts`, `destructive.ts`   | what a call does: a read, an edit or a destructive change         |
 | `secrets.ts`                           | the mark of a read of a Secret, and the mask of its values        |
 | `approval.ts`                          | the description of a call for an approval                         |
@@ -72,10 +73,11 @@ does not know for one that is not destructive.
 
 The classification guards the cluster in every extension. A `kubectl` or
 `helm` call is a read only when its command and all its flags are on the lists
-of `cli-read-only.ts`. Any other command is destructive unless
-`destructive.ts` lists it as a change that can be undone; the flags that make
-such a change destructive are listed there too, so an unknown flag does not.
-Test every entry you add.
+of `cli-read-only.ts`. Any other call is destructive unless
+`destructive.ts` lists its command and all its flags as a change that can be
+undone. Both lists hold what is harmless, so an unknown flag makes the extension
+ask. Never list a flag that names a local file, a URL or another server: the
+model has no other way to the files of the user. Test every entry you add.
 
 `isSensitiveRead` marks the calls that read the values of a Secret, for the
 extension to ask about. It covers the obvious reads only: the same values can
