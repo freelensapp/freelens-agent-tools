@@ -59,6 +59,8 @@ The tools come from `src/main/tools` of
 | `kube-client.ts`                       | the client of a cluster, on `KubeJsonApi` of the host             |
 | `cluster.ts`                           | the check that a cluster is connected                             |
 | `format.ts`                            | YAML, field selectors and the truncation of results               |
+| `cli-flags.ts`                         | how a `kubectl` or `helm` call is matched with a list of flags    |
+| `grep-lines.ts`                        | the search in a log, in a worker with a time limit                |
 | `cli-read-only.ts`, `destructive.ts`   | what a call does: a read, an edit or a destructive change         |
 | `secrets.ts`                           | the mark of a read of a Secret, and the mask of its values        |
 | `approval.ts`                          | the description of a call for an approval                         |
@@ -72,10 +74,11 @@ does not know for one that is not destructive.
 
 The classification guards the cluster in every extension. A `kubectl` or
 `helm` call is a read only when its command and all its flags are on the lists
-of `cli-read-only.ts`. Any other command is destructive unless
-`destructive.ts` lists it as a change that can be undone; the flags that make
-such a change destructive are listed there too, so an unknown flag does not.
-Test every entry you add.
+of `cli-read-only.ts`. Any other call is destructive unless
+`destructive.ts` lists its command and all its flags as a change that can be
+undone. Both lists hold what is harmless, so an unknown flag makes the extension
+ask. Never list a flag that names a local file, a URL or another server: the
+model has no other way to the files of the user. Test every entry you add.
 
 `isSensitiveRead` marks the calls that read the values of a Secret, for the
 extension to ask about. It covers the obvious reads only: the same values can
@@ -104,6 +107,12 @@ behavior.
   request, and `runKubectl` and `runHelm` before they ask the host for a
   binary. A request to a cluster that is not connected would make Freelens start
   its proxy without the user asking.
+- **A name is one segment of a path.** Whatever the model gives for a path of the
+  API goes through `pathSegment` of `kube-client.ts`, which refuses a slash.
+  Encoding one is not enough, as the API server decodes the path before it splits
+  it, and the call would reach another resource than the one it was classified by.
+- **No pattern of the model in the main thread.** A regular expression from the
+  input runs in a worker, with `grepLines`, as a bad one would hang Freelens.
 - **No SDK of an agent.** The library does not depend on the SDK of any vendor
   and exports nothing in the shape of one. Each extension wraps the functions
   for its own.

@@ -109,7 +109,9 @@ so the extension has to decide before that. The library tells what a call does:
 - `isEditCall(name)` tells whether a call creates, updates or patches a
   resource.
 - `isDestructiveCall(name, input)` tells whether a call of a mutating tool
-  deletes something, or cannot be told from one that does.
+  deletes something, or cannot be told from one that does. A call of `kubectl` or
+  `helm` that names a local file or a URL counts as one, such as
+  `kubectl apply -f`, and so does any flag the library does not know.
 - `isSensitiveRead(name, input)` tells whether a call reads the values of a
   Secret, see below.
 - `describeApproval(name, input)` describes a call for the user: its title, the

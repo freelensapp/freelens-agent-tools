@@ -654,6 +654,19 @@ describe("runPodLogs", () => {
     expect(out).toContain("Invalid grep pattern");
   });
 
+  it("does not block the thread while it searches with a slow grep pattern", async () => {
+    let ticks = 0;
+    const interval = setInterval(() => ticks++, 5);
+    try {
+      const podLog = vi.fn(async () => `${"a".repeat(24)}!`);
+      const out = await runPodLogs(podLogsClient(podLog), { namespace: "default", name: "web", grep: "^(a+)+$" });
+      expect(out).toContain("No log lines matched");
+    } finally {
+      clearInterval(interval);
+    }
+    expect(ticks).toBeGreaterThan(0);
+  });
+
   it("forwards the container, previous and timestamps to the API", async () => {
     const podLog = vi.fn(async (..._args: unknown[]) => "line");
     await runPodLogs(podLogsClient(podLog), {

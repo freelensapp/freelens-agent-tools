@@ -117,6 +117,47 @@ describe("createKubeRequests", () => {
     expect(getPaths(api)).toContain("/api/v1/nodes/node-1");
   });
 
+  it.each(["default/pods/web", "default%2Fpods%2Fweb", "..", "."])("refuses %s as a part of a path", async (value) => {
+    const api = fakeApi();
+    const requests = requestsOn(api);
+    const pod = { apiVersion: "v1", kind: "Pod", namespace: "default", name: "web" };
+    const calls = [
+      () => requests.read({ apiVersion: "v1", kind: "Node", name: value }),
+      () => requests.read({ ...pod, name: value }),
+      () => requests.read({ ...pod, namespace: value }),
+      () => requests.list({ apiVersion: "v1", kind: "Pod", namespace: value }),
+      () => requests.create({ apiVersion: "v1", kind: "Pod", metadata: { name: "web", namespace: value } }),
+      () => requests.replace({ apiVersion: "v1", kind: "Pod", metadata: { name: value, namespace: "default" } }),
+      () => requests.patch({ ...pod, name: value }, {}, "merge"),
+      () => requests.patch({ ...pod, subresource: value }, {}, "strategic"),
+      () => requests.delete({ ...pod, name: value }),
+      () => requests.evictPod("default", value),
+      () => requests.evictPod(value, "web"),
+      () => requests.podLog("default", value, {}),
+      () => requests.podLog(value, "web", {}),
+    ];
+    for (const call of calls) await expect(call()).rejects.toThrow(`"${value}": it must not be`);
+    expect(getPaths(api).every((path) => path === "/api/v1")).toBe(true);
+    for (const send of [api.post, api.put, api.patch, api.del, api.getResponse]) expect(send).not.toHaveBeenCalled();
+  });
+
+  it("accepts the colons in the name of a role", async () => {
+    const api = fakeApi();
+    await requestsOn(api).read({ apiVersion: "v1", kind: "Node", name: "system:node" });
+    expect(getPaths(api)).toContain("/api/v1/nodes/system%3Anode");
+  });
+
+  it.each(["../api/v1", "v1/../..", "v1?x=", "apps/v1/namespaces", "v1#", "", "%2e%2e/v1"])(
+    "refuses the apiVersion %j without a request",
+    async (apiVersion) => {
+      const api = fakeApi();
+      await expect(requestsOn(api).read({ apiVersion, kind: "Node", name: "n1" })).rejects.toThrow(
+        `Invalid apiVersion "${apiVersion}"`,
+      );
+      expect(api.get).not.toHaveBeenCalled();
+    },
+  );
+
   it("fetches discovery again for an unknown kind, then reports it", async () => {
     const api = fakeApi();
     const requests = requestsOn(api);
