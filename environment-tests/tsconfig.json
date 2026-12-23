@@ -1,0 +1,4 @@
+{
+  "extends": "../src/tsconfig.json",
+  "files": ["dom-apis.ts", "worker-apis.ts", "shared-apis.ts"]
+}

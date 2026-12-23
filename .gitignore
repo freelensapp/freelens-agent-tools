@@ -1,0 +1,43 @@
+*.d.ts
+*.gz
+*.lock
+!mise.lock
+*.log
+*.map
+*.out
+*.tgz
+*.tmp
+*~
+?.*
+
+!custom.d.ts
+!env.d.ts
+
+/dist/
+
+.turbo
+
+/coverage/
+/node_modules/
+
+# Scratch space of the CI agent.
+/tmp/
+
+/.nyc_output/
+
+*.DS_Store
+/.idea
+/.vscode
+
+# Credentials and keys. Keep in sync with the Security section of AGENTS.md
+# and the permissions.deny rules in .claude/settings.json.
+.env
+.env.*
+.envrc
+.npmrc
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key

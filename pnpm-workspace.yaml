@@ -1,0 +1,12 @@
+engineStrict: true
+
+# pnpm holds back any version younger than minimumReleaseAge (1 day by
+# default). A package name exempts every version of it.
+minimumReleaseAgeExclude:
+  # Adopted on the day of a Freelens release, together with the stack it was
+  # built with.
+  - '@freelensapp/extensions'
+
+shellEmulator: true
+
+strictPeerDependencies: true

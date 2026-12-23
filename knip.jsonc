@@ -1,0 +1,27 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema-jsonc.json",
+
+  // `exports` of package.json points at build output, so the source entry is
+  // listed instead. The Vitest plugin adds vitest.config.ts and the test files.
+  "entry": [
+    "src/index.ts!",
+    // the Vitest alias for @freelensapp/extensions, which knip does not follow
+    "test/freelens-extensions.ts",
+    // compiled by `type:check:environments` only, with no importer
+    "environment-tests/*.ts"
+  ],
+  "project": ["*.ts", "environment-tests/*.ts", "src/**/*.ts!", "test/**/*.ts"],
+
+  // The build output, which knip would otherwise analyse after `pnpm build`,
+  // because the `knip` script runs with --no-gitignore.
+  "ignore": ["dist/**"],
+
+  // yq, which the workflows call, comes from mise (see mise.toml).
+  "ignoreBinaries": ["yq"],
+
+  "typescript": {
+    "config": ["src/tsconfig.json", "tsconfig.json"]
+  },
+
+  "exclude": ["exports"]
+}
