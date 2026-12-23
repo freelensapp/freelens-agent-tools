@@ -104,6 +104,10 @@ behavior.
   request, and `runKubectl` and `runHelm` before they ask the host for a
   binary. A request to a cluster that is not connected would make Freelens start
   its proxy without the user asking.
+- **A name is one segment of a path.** Whatever the model gives for a path of the
+  API goes through `pathSegment` of `kube-client.ts`, which refuses a slash.
+  Encoding one is not enough, as the API server decodes the path before it splits
+  it, and the call would reach another resource than the one it was classified by.
 - **No SDK of an agent.** The library does not depend on the SDK of any vendor
   and exports nothing in the shape of one. Each extension wraps the functions
   for its own.

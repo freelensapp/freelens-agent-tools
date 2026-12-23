@@ -212,8 +212,27 @@ function compactQuery(query: Record<string, string | number | boolean | undefine
   return result;
 }
 
+/**
+ * One segment of a path. The API server decodes the path before it splits it,
+ * so an encoded slash still starts a new segment: a Namespace called
+ * `web/secrets/db` would be the Secret `db`. No name in Kubernetes has these
+ * characters, and `kubectl` refuses them too.
+ */
+function pathSegment(value: string, what: string): string {
+  if (value === "." || value === ".." || /[/%]/.test(value)) {
+    throw new Error(`Invalid ${what} "${value}": it must not be "." or "..", or contain "/" or "%".`);
+  }
+  return encodeURIComponent(value);
+}
+
+/** `<version>`, or `<group>/<version>`. */
+const API_VERSION = /^([a-z0-9]([a-z0-9.-]*[a-z0-9])?\/)?[a-z0-9]+$/;
+
 /** `/api/<version>` for the core group, `/apis/<group>/<version>` otherwise. */
 function groupPath(apiVersion: string): string {
+  if (!API_VERSION.test(apiVersion)) {
+    throw new Error(`Invalid apiVersion "${apiVersion}": it must be like "v1" or "apps/v1".`);
+  }
   return apiVersion.includes("/") ? `/apis/${apiVersion}` : `/api/${apiVersion}`;
 }
 
@@ -242,10 +261,11 @@ export function createKubeRequests(getApi: () => KubeJsonApiLike): KubeRequests 
   }
 
   async function fetchResources(apiVersion: string): Promise<ApiResource[]> {
+    const path = groupPath(apiVersion);
     const api = getApi();
     let list: { resources?: ApiResource[] } | undefined;
     try {
-      list = await api.get(groupPath(apiVersion), {}, requestInit());
+      list = await api.get(path, {}, requestInit());
     } catch (error) {
       throw new Error(`Failed to discover resources for "${apiVersion}": ${toKubeError(error).message}`);
     }
@@ -285,13 +305,13 @@ export function createKubeRequests(getApi: () => KubeJsonApiLike): KubeRequests 
     if (resource.namespaced && !namespace && requireNamespace) {
       throw new Error(`${kind} is a namespaced kind and needs a namespace.`);
     }
-    const namespacePath = resource.namespaced && namespace ? `/namespaces/${encodeURIComponent(namespace)}` : "";
-    return `${groupPath(apiVersion)}${namespacePath}/${resource.name}`;
+    const namespacePath = resource.namespaced && namespace ? `/namespaces/${pathSegment(namespace, "namespace")}` : "";
+    return `${groupPath(apiVersion)}${namespacePath}/${pathSegment(resource.name, "resource")}`;
   }
 
   async function objectPath(ref: ResourceRef): Promise<string> {
     const collection = await collectionPath(ref.apiVersion, ref.kind, ref.namespace, true);
-    return `${collection}/${encodeURIComponent(ref.name)}`;
+    return `${collection}/${pathSegment(ref.name, "name")}`;
   }
 
   /** The kind, name and namespace of a manifest, with a clear error for a missing one. */
@@ -303,7 +323,7 @@ export function createKubeRequests(getApi: () => KubeJsonApiLike): KubeRequests 
   }
 
   const podPath = (namespace: string, name: string) =>
-    `/api/v1/namespaces/${encodeURIComponent(namespace)}/pods/${encodeURIComponent(name)}`;
+    `/api/v1/namespaces/${pathSegment(namespace, "namespace")}/pods/${pathSegment(name, "name")}`;
 
   return {
     async read(ref) {
@@ -330,7 +350,7 @@ export function createKubeRequests(getApi: () => KubeJsonApiLike): KubeRequests 
 
     async patch(ref, patch, type) {
       const objectUri = await objectPath(ref);
-      const path = ref.subresource ? `${objectUri}/${encodeURIComponent(ref.subresource)}` : objectUri;
+      const path = ref.subresource ? `${objectUri}/${pathSegment(ref.subresource, "subresource")}` : objectUri;
       return send((api) => api.patch(path, { data: patch }, requestInit(PATCH_CONTENT_TYPES[type])));
     },
 
