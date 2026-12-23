@@ -134,6 +134,34 @@ function statusMessage(status: KubeStatus): string {
   return [status.reason, status.code ? `(${status.code})` : undefined].filter(Boolean).join(" ");
 }
 
+/** A request that the API server refused, with the code of its answer when that is known. */
+export class KubeRequestError extends Error {
+  readonly code?: number;
+
+  constructor(message: string, code?: number) {
+    super(message);
+    this.name = "KubeRequestError";
+    this.code = code;
+  }
+}
+
+/** Whether a request failed because the object does not exist. */
+export function isNotFoundError(error: unknown): boolean {
+  return error instanceof KubeRequestError && error.code === 404;
+}
+
+/**
+ * The code of a `Status`, or of a `JsonApiErrorParsed`. The latter has a
+ * getter for it only since Freelens 2.2.0; before, it only keeps the `Status`
+ * as its private `error`.
+ */
+function statusCode(error: unknown): number | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  const { code, error: status } = error as { code?: unknown; error?: { code?: unknown } | null };
+  if (typeof code === "number") return code;
+  return typeof status?.code === "number" ? status.code : undefined;
+}
+
 /**
  * Turn whatever a `KubeJsonApi` call rejects with into an `Error` with a
  * readable message. A failed request rejects with a `JsonApiErrorParsed`,
@@ -141,7 +169,7 @@ function statusMessage(status: KubeStatus): string {
  * GET answered 403 rejects with the response body itself, the `Status` object
  * or its text; `fetch` rejects with an `Error` (a `TimeoutError` when the
  * request's signal fires, a `TypeError` with a `cause` when the connection
- * fails).
+ * fails). An answer of the API server becomes a {@link KubeRequestError}.
  */
 export function toKubeError(error: unknown, timeoutMs = REQUEST_TIMEOUT_MS): Error {
   if (error instanceof Error) {
@@ -153,16 +181,16 @@ export function toKubeError(error: unknown, timeoutMs = REQUEST_TIMEOUT_MS): Err
   }
   if (isKubeStatus(error)) {
     const message = statusMessage(error);
-    if (message) return new Error(message);
+    if (message) return new KubeRequestError(message, error.code);
   }
   if (typeof error === "string" && error.trim()) {
     return new Error(error.trim());
   }
   const text = String(error);
   if (text && text !== "[object Object]") {
-    return new Error(text);
+    return new KubeRequestError(text, statusCode(error));
   }
-  return new Error("The request to the cluster failed.");
+  return new KubeRequestError("The request to the cluster failed.", statusCode(error));
 }
 
 /** Options for one request: the timeout, and the content type of a patch. */

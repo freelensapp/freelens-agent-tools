@@ -10,6 +10,7 @@ import { type CreateResourceClient, runCreateResource } from "./create-resource.
 import { type DeletePodClient, deletePodSchema, runDeletePod } from "./delete-pod.js";
 import { type DeleteResourceClient, runDeleteResource } from "./delete-resource.js";
 import { LOG_BYTE_CAP, selectFields, stripManagedFields, truncateBytes, truncateStartBytes } from "./format.js";
+import { KubeRequestError } from "./kube-client.js";
 import { type PatchResourceClient, runPatchResource } from "./patch-resource.js";
 import { type PodLogsClient, runPodLogs } from "./pod-logs.js";
 import { type ResourcesClient, runResources } from "./resources.js";
@@ -29,8 +30,12 @@ const updateResourceClient = (client: { read: unknown; replace: unknown }): Upda
 const patchResourceClient = (patch: unknown): PatchResourceClient => ({ patch }) as unknown as PatchResourceClient;
 const deleteResourceClient = (client: { delete: unknown; patch: unknown }): DeleteResourceClient =>
   client as unknown as DeleteResourceClient;
-const deletePodClient = (client: { evictPod: unknown; delete: unknown; patch: unknown }): DeletePodClient =>
-  client as unknown as DeletePodClient;
+const deletePodClient = (client: {
+  evictPod: unknown;
+  delete: unknown;
+  patch: unknown;
+  read?: unknown;
+}): DeletePodClient => client as unknown as DeletePodClient;
 const rolloutRestartClient = (patch: unknown): RolloutRestartClient => ({ patch }) as unknown as RolloutRestartClient;
 
 describe("format", () => {
@@ -446,18 +451,78 @@ describe("runDeletePod", () => {
     });
   });
 
-  it("clears finalizers with a merge patch, then deletes, for delete_with_finalizers", async () => {
-    const patch = vi.fn(async (..._args: unknown[]) => ({}));
-    const del = vi.fn(async (..._args: unknown[]) => ({}));
-    await runDeletePod(deletePodClient({ evictPod: vi.fn(), delete: del, patch }), {
-      namespace: "default",
-      name: "web",
-      mode: "delete_with_finalizers",
-    });
+  describe("delete_with_finalizers", () => {
     const ref = { apiVersion: "v1", kind: "Pod", namespace: "default", name: "web" };
-    expect(patch).toHaveBeenCalledWith(ref, { metadata: { finalizers: [] } }, "merge");
-    expect(del).toHaveBeenCalledWith(ref, { propagationPolicy: "Background" });
-    expect(patch.mock.invocationCallOrder[0]).toBeLessThan(del.mock.invocationCallOrder[0]);
+    const pod = (uid: string, metadata = {}) => ({ metadata: { name: "web", uid, ...metadata } });
+    const notFound = () => new KubeRequestError('pods "web" not found', 404);
+
+    /** A client whose reads answer with `reads` in turn; an error is thrown. */
+    const cluster = (...reads: unknown[]) => {
+      const patch = vi.fn(async (..._args: unknown[]): Promise<unknown> => pod("uid-1"));
+      const del = vi.fn(async (..._args: unknown[]): Promise<unknown> => ({}));
+      const read = vi.fn(async (..._args: unknown[]) => {
+        const answer = reads.shift();
+        if (answer instanceof Error) throw answer;
+        return answer;
+      });
+      const client = deletePodClient({ evictPod: vi.fn(), delete: del, patch, read });
+      const run = () => runDeletePod(client, { namespace: "default", name: "web", mode: "delete_with_finalizers" });
+      return { patch, del, read, run };
+    };
+
+    it("clears the finalizers with a merge patch, deletes the pod and checks that it is gone", async () => {
+      const { patch, del, read, run } = cluster(pod("uid-1"), notFound());
+      expect(await run()).toBe('Cleared finalizers and deleted pod "web" in namespace "default".');
+      expect(patch).toHaveBeenCalledExactlyOnceWith(ref, { metadata: { finalizers: [] } }, "merge");
+      expect(del).toHaveBeenCalledExactlyOnceWith(ref, { gracePeriodSeconds: 0, propagationPolicy: "Background" });
+      expect(patch.mock.invocationCallOrder[0]).toBeLessThan(del.mock.invocationCallOrder[0]);
+      expect(del.mock.invocationCallOrder[0]).toBeLessThan(read.mock.invocationCallOrder[1]);
+    });
+
+    it("reports a terminating pod as deleted when it is gone with its finalizers", async () => {
+      const { del, run } = cluster(notFound(), notFound());
+      expect(await run()).toBe('Cleared finalizers and deleted pod "web" in namespace "default".');
+      expect(del).not.toHaveBeenCalled();
+    });
+
+    it("takes a pod that is gone before the delete reaches it for deleted", async () => {
+      const { del, run } = cluster(pod("uid-1"), notFound());
+      del.mockRejectedValueOnce(notFound());
+      expect(await run()).toBe('Cleared finalizers and deleted pod "web" in namespace "default".');
+    });
+
+    it("does not delete a new pod with the same name", async () => {
+      const { del, run } = cluster(pod("uid-2"), pod("uid-2"));
+      expect(await run()).toMatch(/deleted pod "web" .* A new pod with the same name has been created in its place\.$/);
+      expect(del).not.toHaveBeenCalled();
+    });
+
+    it("fails when the pod is still there", async () => {
+      const left = pod("uid-1", { deletionTimestamp: "2026-01-01T00:00:00Z", finalizers: ["example.com/a"] });
+      await expect(cluster(pod("uid-1"), left).run()).rejects.toThrow(
+        "still there after it was deleted: it is terminating since 2026-01-01T00:00:00Z, and its finalizers are: example.com/a.",
+      );
+    });
+
+    it("tells that the finalizers are cleared when the delete fails", async () => {
+      const { del, run } = cluster(pod("uid-1"));
+      del.mockRejectedValueOnce(new KubeRequestError("pods is forbidden", 403));
+      await expect(run()).rejects.toThrow(
+        'Cleared finalizers of pod "web" in namespace "default", but did not delete it: pods is forbidden',
+      );
+    });
+
+    it("tells when it could not check whether the pod is gone", async () => {
+      const out = await cluster(pod("uid-1"), new Error("timed out")).run();
+      expect(out).toContain("could not check whether it is gone: timed out");
+    });
+
+    it("deletes nothing when the finalizers cannot be cleared", async () => {
+      const { patch, del, run } = cluster();
+      patch.mockRejectedValueOnce(notFound());
+      await expect(run()).rejects.toThrow('pods "web" not found');
+      expect(del).not.toHaveBeenCalled();
+    });
   });
 });
 
