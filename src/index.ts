@@ -18,6 +18,7 @@ export { isReadOnlyCliCall } from "./cli-read-only.js";
 export { ensureClusterConnected } from "./cluster.js";
 export { clusterVersionSchema, runClusterVersion } from "./cluster-version.js";
 export { type CreateResourceInput, createResourceSchema, runCreateResource } from "./create-resource.js";
+export { createTools, type Tool, type ToolCall, type ToolName, type ToolsConfig } from "./create-tools.js";
 export { type DeletePodInput, deletePodSchema, runDeletePod } from "./delete-pod.js";
 export { type DeleteResourceInput, deleteResourceSchema, runDeleteResource } from "./delete-resource.js";
 export { isDestructiveCall, isEditCall } from "./destructive.js";

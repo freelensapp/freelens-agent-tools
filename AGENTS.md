@@ -54,6 +54,7 @@ The tools come from `src/main/tools` of
 | Module                                 | Holds                                                             |
 | -------------------------------------- | ----------------------------------------------------------------- |
 | `tool-names.ts`                        | the names of the tools, their descriptions, reads and mutations   |
+| `create-tools.ts`                      | the list of all tools, bound to a cluster                         |
 | `resources.ts`, `pod-logs.ts`, ...     | one tool each: its schema, the type of its input and its function |
 | `kubectl.ts`, `helm.ts`, `cli-exec.ts` | the two command-line tools and the runner they share              |
 | `kube-client.ts`                       | the client of a cluster, on `KubeJsonApi` of the host             |
@@ -68,9 +69,9 @@ The tools come from `src/main/tools` of
 A tool is a schema, an object of zod types, and a function `run...` that takes
 the client of a cluster and the input and returns the text for the model. A new
 tool needs its name in `READ_ONLY_TOOL_NAMES` or `MUTATING_TOOL_NAMES`, its
-description in `TOOL_DESCRIPTIONS` and, when it is a mutation, a case in
-`describeApproval` and a decision in `isDestructiveCall`, which takes a tool it
-does not know for one that is not destructive.
+description in `TOOL_DESCRIPTIONS`, its entry in `createTools` and, when it is a
+mutation, a case in `describeApproval` and a decision in `isDestructiveCall`,
+which takes a tool it does not know for one that is not destructive.
 
 The classification guards the cluster in every extension. A `kubectl` or
 `helm` call is a read only when its command and all its flags are on the lists
@@ -91,6 +92,10 @@ mask what they read, because a model would write the mask back to the cluster;
 
 The names and descriptions reach the model, so a change of one is a change of
 behavior.
+
+An extension that wraps the whole list of `createTools` offers a new tool as soon
+as it takes the new version. A new name in `READ_ONLY_TOOL_NAMES` then runs there
+without a question, so say in the release notes when a version adds one.
 
 ## Rules of the Library
 
@@ -114,8 +119,10 @@ behavior.
 - **No pattern of the model in the main thread.** A regular expression from the
   input runs in a worker, with `grepLines`, as a bad one would hang Freelens.
 - **No SDK of an agent.** The library does not depend on the SDK of any vendor
-  and exports nothing in the shape of one. Each extension wraps the functions
-  for its own.
+  and exports nothing in the shape of one. `createTools` returns plain objects,
+  and each extension wraps them for its own: the prefix of a name, the shape of a
+  result and an error, and where the id and the signal of a call come from are
+  matters of the SDK. The same goes for LangChain and for an MCP server.
 - **No conversation and no UI.** The library knows nothing of chats, sessions,
   settings or approval dialogs. A tool never asks for approval itself: it says
   whether it reads, edits or destroys and describes the call, and the extension

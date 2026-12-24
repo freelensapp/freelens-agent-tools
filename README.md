@@ -55,52 +55,65 @@ extension offers the tools it wants.
 
 ## Usage
 
-A schema is an object of zod types, and a function takes the client of a
-cluster and the input of the call. It returns the text for the model, or throws
-an error whose message is meant for the model. The extension wraps both for the
-SDK of its agent:
+`createTools` returns the tools bound to one cluster, as plain objects that no
+SDK of an agent is needed for:
 
 ```ts
-import { getKubeClient, resourcesSchema, runResources, TOOL_DESCRIPTIONS } from "@freelensapp/agent-tools";
-import { z } from "zod";
-
-const client = getKubeClient(clusterId);
-
-const tool = {
-  name: "freelens_resources",
-  description: TOOL_DESCRIPTIONS.freelens_resources,
-  inputSchema: z.object(resourcesSchema),
-  run: (input) => runResources(client, input),
-};
-```
-
-`getKubeClient(clusterId)` returns the client of a cluster, which refuses every
-request while the cluster is not connected in Freelens. `disposeKubeClient`
-drops it when the extension no longer needs it.
-
-`runKubectl` and `runHelm` take the cluster and a `ProcessRegistry` instead of
-the client:
-
-```ts
-import { ProcessRegistry, runKubectl } from "@freelensapp/agent-tools";
+import { createTools, getKubeClient, ProcessRegistry } from "@freelensapp/agent-tools";
 
 const registry = new ProcessRegistry();
-const cli = { clusterId, ensureConnected: client.ensureConnected, registry };
 
-const text = await runKubectl(cli, { args: ["get", "pods"] });
+const tools = createTools({
+  client: getKubeClient(clusterId),
+  appContext: () => ({ extension: { name, version } }),
+  registry,
+});
 ```
 
-`registry.killAll()` ends the running commands, for when the user stops the
-agent.
+Each tool has its `name`, its `description` for the model, the `schema` of its
+input, an object of zod types, and `run`. The extension wraps them for the SDK of
+its agent, and leaves out those it does not want:
 
-`runAppInfo` takes the id of the cluster, and what only the extension knows:
-its own name and version, those of its agent if the model should know them, and
-the namespaces selected in the filter of Freelens, which its renderer has to
-pass to the main process.
+```ts
+import { z } from "zod";
+
+const wrapped = tools.map((tool) => ({
+  name: tool.name,
+  description: tool.description,
+  inputSchema: z.object(tool.schema),
+  execute: (input: unknown, signal?: AbortSignal) => tool.run(input, { signal }),
+}));
+```
+
+`run(input, call)` checks the input against the schema and returns the text for
+the model, or rejects with an error whose message is meant for the model. The
+optional `call` has the `signal`, which keeps a cancelled call from starting and
+ends a running `kubectl` or `helm`, and the `id` under which the preparation of
+those two is reported.
+
+What `createTools` takes:
+
+- `client`: the client of the cluster. `getKubeClient(clusterId)` returns one that
+  refuses every request while the cluster is not connected in Freelens, and
+  `disposeKubeClient` drops it when the extension no longer needs it.
+- `appContext`: what only the extension knows, for `freelens_app_info`: its own
+  name and version, those of its agent if the model should know them, and the
+  namespaces selected in the filter of Freelens, which its renderer has to pass to
+  the main process.
+- `registry`: `registry.killAll()` ends the running commands, for when the user
+  stops the agent.
+- `podLogsTailLines`, optional: how many lines of a log to read when the model
+  does not say.
+- `preparations`, optional: gets the progress of the preparation of `kubectl` and
+  `helm`, such as a download.
+
+The functions of the table do the same one by one: `runResources(client, input)`,
+and `runKubectl` and `runHelm`, which take the cluster and the registry instead of
+the client.
 
 ### Approvals
 
-**A tool never asks for approval.** It runs as soon as its function is called,
+**A tool never asks for approval.** It runs as soon as it is called,
 so the extension has to decide before that. The library tells what a call does:
 
 - `isMutatingToolName(name)` tells whether a tool can change the cluster.
