@@ -63,15 +63,16 @@ The tools come from `src/main/tools` of
 | `cli-flags.ts`                         | how a `kubectl` or `helm` call is matched with a list of flags    |
 | `grep-lines.ts`                        | the search in a log, in a worker with a time limit                |
 | `cli-read-only.ts`, `destructive.ts`   | what a call does: a read, an edit or a destructive change         |
-| `secrets.ts`                           | the mark of a read of a Secret, and the mask of its values        |
+| `secrets.ts`                           | what a model and a user see of a Secret, and the mark of a read   |
 | `approval.ts`                          | the description of a call for an approval                         |
 
 A tool is a schema, an object of zod types, and a function `run...` that takes
 the client of a cluster and the input and returns the text for the model. A new
-tool needs its name in `READ_ONLY_TOOL_NAMES` or `MUTATING_TOOL_NAMES`, its
-description in `TOOL_DESCRIPTIONS`, its entry in `createTools` and, when it is a
-mutation, a case in `describeApproval` and a decision in `isDestructiveCall`,
-which takes a tool it does not know for one that is not destructive.
+tool needs its name in `READ_ONLY_TOOL_NAMES`, `SENSITIVE_TOOL_NAMES` or
+`MUTATING_TOOL_NAMES`, its description in `TOOL_DESCRIPTIONS`, its entry in
+`createTools` and, when it is a mutation, a case in `describeApproval` and a
+decision in `isDestructiveCall`, which takes a tool it does not know for one that
+is not destructive.
 
 The classification guards the cluster in every extension. A `kubectl` or
 `helm` call is a read only when its command and all its flags are on the lists
@@ -81,14 +82,29 @@ undone. Both lists hold what is harmless, so an unknown flag makes the extension
 ask. Never list a flag that names a local file, a URL or another server: the
 model has no other way to the files of the user. Test every entry you add.
 
-`isSensitiveRead` marks the calls that read the values of a Secret, for the
-extension to ask about. It covers the obvious reads only: the same values can
-come out of `helm get values`, `kubectl exec`, a change that prints the Secret
-or the log of a pod, which go through the approval of their own commands. Do not
-present the mark as a protection of Secrets. When in doubt it marks a call, as a
-needless question costs less than a value sent to a provider. The tools do not
-mask what they read, because a model would write the mask back to the cluster;
-`maskSecretValues` is for the presentation in the extension.
+The values of a Secret have a tool of their own, `freelens_secret_values`, so that
+a look at a Secret sends none to the provider of the model and needs no approval.
+Every other tool leaves them out:
+
+- `freelens_resources` gives the names of the keys, and never a mask in place of
+  the values: a model would write the mask back to the cluster. `describeSecret`
+  lists the fields that it keeps, and drops the annotations in which tools keep
+  the manifest they applied.
+- A model that has read a Secret without its values can take that for the whole
+  and replace the Secret with it. `runUpdateResource` therefore refuses a manifest
+  that leaves out a key, and points to the patch.
+- `SENSITIVE_TOOL_NAMES` is a list of its own. In `READ_ONLY_TOOL_NAMES` the tool
+  would run without a question in every extension that allows that list.
+
+`isSensitiveRead` marks the calls that read the values, for the extension to ask
+about and to keep their results out of the chat. Of `kubectl` it marks each call
+that names Secrets, unless `TABLE_RULES` knows that it prints a table or names
+only. It covers the obvious reads only: the same values can come out of
+`helm get values`, `kubectl exec` or the log of a pod, which go through the
+approval of their own commands. Do not present the mark as a protection of
+Secrets. When in doubt it marks a call, as a needless question costs less than a
+value sent to a provider. `maskSecretInput` and `maskSecretValues` are for the
+presentation in the extension only.
 
 The names and descriptions reach the model, so a change of one is a change of
 behavior.
@@ -131,7 +147,7 @@ without a question, so say in the release notes when a version adds one.
   the result of the tool, so it says what is wrong and what to do about it.
 - **Nothing is lost silently.** A resource read from or written to the cluster
   keeps every field, the unknown ones too. What is cut out of a result, such as
-  `managedFields`, the start of a long log or the values in a list of Secrets, is
+  `managedFields`, the start of a long log or the values of a Secret, is
   a deliberate choice of the function and is documented on it.
 
 `src/index.ts` is the public API: what it does not export is private, as

@@ -15,6 +15,7 @@ import { type PatchResourceClient, runPatchResource } from "./patch-resource.js"
 import { type PodLogsClient, runPodLogs } from "./pod-logs.js";
 import { type ResourcesClient, runResources } from "./resources.js";
 import { type RolloutRestartClient, rolloutRestartSchema, runRolloutRestart } from "./rollout-restart.js";
+import { runSecretValues, type SecretValuesClient } from "./secret-values.js";
 import { runUpdateResource, type UpdateResourceClient } from "./update-resource.js";
 import { runWarningEvents, type WarningEventsClient } from "./warning-events.js";
 
@@ -280,7 +281,7 @@ describe("runResources", () => {
       const out = await runResources(client, { apiVersion: "v1", kind: "Secret" });
       expect(out).toBe(
         "items:\n  - metadata:\n      name: db\n      namespace: web\n    type: Opaque\n    keys:\n      - password\n\n" +
-          "# Only the metadata.name, metadata.namespace, type and keys of a Secret are listed; get it by name for the rest.",
+          "# Only the metadata.name, metadata.namespace, type and keys of a Secret are listed; get it by name for its other metadata.",
       );
     });
 
@@ -295,9 +296,16 @@ describe("runResources", () => {
       expect(out).not.toContain("aHVudGVyMg==");
     });
 
-    it("returns one Secret in full", async () => {
-      const out = await runResources(client, { apiVersion: "v1", kind: "Secret", namespace: "web", name: "db" });
-      expect(out).toContain("password: aHVudGVyMg==");
+    it("returns one Secret with its keys and metadata, and tells where the values are", async () => {
+      const input = { apiVersion: "v1", kind: "Secret", namespace: "web", name: "db" };
+      const out = await runResources(client, input);
+      expect(out).toContain("note: ");
+      expect(out).toContain("keys:\n  - password\n");
+      expect(out).toContain("freelens_secret_values");
+      expect(out).not.toContain("password: ");
+      expect(await runResources(client, { ...input, fields: ["data", "data.password", "*"] })).not.toContain(
+        "password: ",
+      );
     });
   });
 
@@ -398,6 +406,55 @@ describe("runUpdateResource", () => {
       manifest: { apiVersion: "v1", kind: "Service", metadata: { name: "web", resourceVersion: "5" } },
     });
     expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe("runUpdateResource for a Secret", () => {
+  const live = { kind: "Secret", metadata: { resourceVersion: "9" }, data: { user: "eA==", password: "eA==" } };
+  const metadata = { name: "db", namespace: "web", resourceVersion: "9" };
+
+  it("refuses to delete a key that the manifest does not have, also with a resourceVersion", async () => {
+    const replace = vi.fn();
+    const client = updateResourceClient({ read: vi.fn(async () => live), replace });
+    const manifest = { apiVersion: "v1", kind: "Secret", metadata, data: { user: "eA==" } };
+    await expect(runUpdateResource(client, { manifest })).rejects.toThrow("password");
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("replaces a Secret with all its keys", async () => {
+    const replace = vi.fn(async (spec: unknown) => spec);
+    const client = updateResourceClient({ read: vi.fn(async () => live), replace });
+    const manifest = { apiVersion: "v1", kind: "Secret", metadata, stringData: { user: "a", password: "b" } };
+    await runUpdateResource(client, { manifest });
+    expect(replace).toHaveBeenCalledWith(manifest);
+  });
+});
+
+describe("runSecretValues", () => {
+  const data = {
+    user: Buffer.from("admin").toString("base64"),
+    text: Buffer.from("zażółć\n").toString("base64"),
+    store: Buffer.from([0xff, 0xfe, 0x00, 0x01]).toString("base64"),
+  };
+  const read = vi.fn(async () => ({ metadata: { name: "db" }, data }));
+  const client = { read } as unknown as SecretValuesClient;
+  const run = (...keys: string[]) => runSecretValues(client, { namespace: "web", name: "db", keys });
+
+  it("decodes the values of the given keys only", async () => {
+    expect(await run("text")).toBe("text: |\n  zażółć\n");
+    expect(await run("user", "user")).toBe("user: admin\n");
+    expect(read).toHaveBeenCalledWith({ apiVersion: "v1", kind: "Secret", namespace: "web", name: "db" });
+  });
+
+  it("leaves a value that is not text in base64, and says so", async () => {
+    expect(await run("store")).toBe(`store: ${data.store}\n\n# Not text, so left in base64: "store".`);
+  });
+
+  it("names the keys that there are when one is missing", async () => {
+    const note = 'Secret "db" in namespace "web" has no key "nope". Its keys: "user", "text", "store".';
+    expect(await run("user", "nope")).toBe(`user: admin\n\n# ${note}`);
+    await expect(run("nope")).rejects.toThrow(note);
+    await expect(run("constructor")).rejects.toThrow('no key "constructor"');
   });
 });
 

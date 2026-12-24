@@ -5,7 +5,7 @@
 
 import { z } from "zod";
 import { DEFAULT_LIST_LIMIT, selectFields, stripManagedFields, toYaml } from "./format.js";
-import { isSecretKind, summarizeSecret } from "./secrets.js";
+import { describeSecret, isSecretKind, summarizeSecret } from "./secrets.js";
 
 import type { KubeRequests } from "./kube-client.js";
 
@@ -38,6 +38,13 @@ export const resourcesSchema = {
     .describe("Include metadata.managedFields in the output (default false; they are noisy and rarely useful)."),
 };
 
+// Without the values, a model could take the manifest for a complete one and replace the Secret with it.
+const ONE_SECRET_NOTE =
+  "# The values are left out, and keys has the names of their keys. freelens_secret_values reads a value. " +
+  "Change the Secret with freelens_patch_resource, as an update needs every value.";
+const SECRET_LIST_NOTE =
+  "# Only the metadata.name, metadata.namespace, type and keys of a Secret are listed; get it by name for its other metadata.";
+
 const resourcesInput = z.object(resourcesSchema);
 export type ResourcesInput = z.infer<typeof resourcesInput>;
 
@@ -46,9 +53,9 @@ export type ResourcesClient = Pick<KubeRequests, "list" | "read">;
 
 /**
  * List or get Kubernetes resources of any kind. Returns YAML with
- * `metadata.managedFields` stripped; lists are truncated to `limit`. A list of
- * Secrets has only their names, types and keys, so that a look at what there is
- * gives no value away; one Secret is returned in full.
+ * `metadata.managedFields` stripped; lists are truncated to `limit`. A Secret
+ * has the names of its keys in place of its values, which only
+ * `freelens_secret_values` gives away.
  */
 export async function runResources(client: ResourcesClient, input: ResourcesInput): Promise<string> {
   const { apiVersion, kind, namespace, name, labelSelector, fields, includeManagedFields } = input;
@@ -62,6 +69,7 @@ export async function runResources(client: ResourcesClient, input: ResourcesInpu
 
   if (name) {
     const resource = await client.read({ apiVersion, kind, namespace, name });
+    if (isSecretKind(kind)) return [toYaml(project(describeSecret(resource))), ONE_SECRET_NOTE].join("\n");
     return toYaml(project(resource));
   }
 
@@ -78,11 +86,7 @@ export async function runResources(client: ResourcesClient, input: ResourcesInpu
     return `No ${kind} resources found${namespace ? ` in namespace "${namespace}"` : ""}.`;
   }
   const notes = [
-    ...(isSecretList
-      ? [
-          "# Only the metadata.name, metadata.namespace, type and keys of a Secret are listed; get it by name for the rest.",
-        ]
-      : []),
+    ...(isSecretList ? [SECRET_LIST_NOTE] : []),
     ...(truncated ? [`# ... list truncated to ${limit} items; more resources exist.`] : []),
   ];
   return [yaml, ...notes].join("\n");

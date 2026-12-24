@@ -15,14 +15,21 @@ import { patchResourceSchema, runPatchResource } from "./patch-resource.js";
 import { podLogsSchema, runPodLogs } from "./pod-logs.js";
 import { resourcesSchema, runResources } from "./resources.js";
 import { rolloutRestartSchema, runRolloutRestart } from "./rollout-restart.js";
-import { type MUTATING_TOOL_NAMES, type READ_ONLY_TOOL_NAMES, TOOL_DESCRIPTIONS } from "./tool-names.js";
+import { runSecretValues, secretValuesSchema } from "./secret-values.js";
+import {
+  type MUTATING_TOOL_NAMES,
+  type READ_ONLY_TOOL_NAMES,
+  type SENSITIVE_TOOL_NAMES,
+  TOOL_DESCRIPTIONS,
+} from "./tool-names.js";
 import { runUpdateResource, updateResourceSchema } from "./update-resource.js";
 import { runWarningEvents, warningEventsSchema } from "./warning-events.js";
 
 import type { PreparationReports, ProcessRegistry } from "./cli-exec.js";
 import type { KubeClient } from "./kube-client.js";
 
-export type ToolName = (typeof READ_ONLY_TOOL_NAMES)[number] | (typeof MUTATING_TOOL_NAMES)[number];
+export type ToolName =
+  (typeof READ_ONLY_TOOL_NAMES)[number] | (typeof SENSITIVE_TOOL_NAMES)[number] | (typeof MUTATING_TOOL_NAMES)[number];
 
 /** What the SDK of the agent knows about one call. */
 export interface ToolCall {
@@ -107,6 +114,7 @@ export function createTools({ client, appContext, podLogsTailLines, registry, pr
     defineTool("freelens_warning_events", warningEventsSchema, (input) => runWarningEvents(client, input)),
     defineTool("freelens_cluster_version", clusterVersionSchema, () => runClusterVersion(client)),
     defineTool("freelens_app_info", appInfoSchema, () => runAppInfo(client.clusterId, appContext())),
+    defineTool("freelens_secret_values", secretValuesSchema, (input) => runSecretValues(client, input)),
     defineTool("freelens_create_resource", createResourceSchema, (input) => runCreateResource(client, input)),
     defineTool("freelens_update_resource", updateResourceSchema, (input) => runUpdateResource(client, input)),
     defineTool("freelens_patch_resource", patchResourceSchema, (input) => runPatchResource(client, input)),
