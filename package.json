@@ -1,6 +1,6 @@
 {
   "name": "@freelensapp/agent-tools",
-  "version": "0.2.0",
+  "version": "0.2.1-0",
   "description": "Kubernetes tools for the AI agents of Freelens extensions",
   "homepage": "https://github.com/freelensapp/freelens-agent-tools",
   "repository": {
