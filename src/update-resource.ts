@@ -5,6 +5,7 @@
 
 import { z } from "zod";
 import { stripManagedFields } from "./format.js";
+import { assertKeepsSecretKeys, isSecretKind } from "./secrets.js";
 
 import type { KubeObjectData, KubeRequests } from "./kube-client.js";
 
@@ -41,15 +42,21 @@ function validateManifest(manifest: Record<string, unknown>): {
   return { apiVersion, kind, name, namespace };
 }
 
-/** Replace any Kubernetes resource with a full manifest, carrying over the live resourceVersion. */
+/**
+ * Replace any Kubernetes resource with a full manifest, carrying over the live
+ * resourceVersion. A Secret that would lose a key is refused: the model reads
+ * Secrets without their values, and would delete what it has not seen.
+ */
 export async function runUpdateResource(client: UpdateResourceClient, input: UpdateResourceInput): Promise<string> {
   const { apiVersion, kind, name, namespace } = validateManifest(input.manifest);
   const manifest = stripManagedFields(input.manifest) as KubeObjectData;
   const metadata = manifest.metadata ?? {};
 
-  if (!metadata.resourceVersion) {
+  if (!metadata.resourceVersion || isSecretKind(kind)) {
     const current = await client.read({ apiVersion, kind, namespace, name });
-    manifest.metadata = { ...metadata, resourceVersion: current.metadata?.resourceVersion };
+    if (isSecretKind(kind)) assertKeepsSecretKeys(manifest, current);
+    if (!metadata.resourceVersion)
+      manifest.metadata = { ...metadata, resourceVersion: current.metadata?.resourceVersion };
   }
 
   await client.replace(manifest);

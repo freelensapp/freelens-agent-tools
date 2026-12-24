@@ -101,8 +101,11 @@ export function describeApproval(toolName: string, input: unknown): ApprovalDesc
       };
     }
     case "freelens_resources": {
-      // No target: the backup would show the values of a Secret before the user approved the read.
       return { actionTitle: `READ ${upper(args.kind)}`, proposedValue: input };
+    }
+    case "freelens_secret_values": {
+      // No target: the backup would show the values before the user approved the read.
+      return { actionTitle: "READ SECRET VALUES", proposedValue: input };
     }
     case "freelens_pod_logs": {
       // A read has no target to back up; the input itself is the whole proposal.

@@ -30,12 +30,14 @@ export { type PatchResourceInput, patchResourceSchema, runPatchResource } from "
 export { DEFAULT_POD_LOGS_TAIL_LINES, type PodLogsInput, podLogsSchema, runPodLogs } from "./pod-logs.js";
 export { type ResourcesInput, resourcesSchema, runResources } from "./resources.js";
 export { type RolloutRestartInput, rolloutRestartSchema, runRolloutRestart } from "./rollout-restart.js";
-export { isSensitiveRead, maskSecretValues } from "./secrets.js";
+export { runSecretValues, type SecretValuesInput, secretValuesSchema } from "./secret-values.js";
+export { isSensitiveRead, maskSecretInput, maskSecretValues } from "./secrets.js";
 export {
   isKnownToolName,
   isMutatingToolName,
   MUTATING_TOOL_NAMES,
   READ_ONLY_TOOL_NAMES,
+  SENSITIVE_TOOL_NAMES,
   TOOL_DESCRIPTIONS,
 } from "./tool-names.js";
 export { runUpdateResource, type UpdateResourceInput, updateResourceSchema } from "./update-resource.js";

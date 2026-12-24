@@ -7,7 +7,7 @@ import { Main } from "@freelensapp/extensions";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type PreparationReports, ProcessRegistry } from "./cli-exec.js";
 import { createTools, type ToolName, type ToolsConfig } from "./create-tools.js";
-import { MUTATING_TOOL_NAMES, READ_ONLY_TOOL_NAMES } from "./tool-names.js";
+import { MUTATING_TOOL_NAMES, READ_ONLY_TOOL_NAMES, SENSITIVE_TOOL_NAMES } from "./tool-names.js";
 
 import type { KubeClient } from "./kube-client.js";
 
@@ -35,7 +35,11 @@ describe("createTools", () => {
 
   it("has every tool of the library once, with a description", () => {
     const { tools } = toolsFor();
-    expect(tools.map((tool) => tool.name)).toEqual([...READ_ONLY_TOOL_NAMES, ...MUTATING_TOOL_NAMES]);
+    expect(tools.map((tool) => tool.name)).toEqual([
+      ...READ_ONLY_TOOL_NAMES,
+      ...SENSITIVE_TOOL_NAMES,
+      ...MUTATING_TOOL_NAMES,
+    ]);
     expect(tools.filter((tool) => !tool.description)).toEqual([]);
   });
 

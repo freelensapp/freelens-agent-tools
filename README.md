@@ -40,6 +40,7 @@ Bundle it into the main entry of the extension, as any other library.
 | `freelens_warning_events`  | `warningEventsSchema`  | `runWarningEvents`  | Lists the warning events                            |
 | `freelens_cluster_version` | `clusterVersionSchema` | `runClusterVersion` | Reports the version of the API server               |
 | `freelens_app_info`        | `appInfoSchema`        | `runAppInfo`        | Describes Freelens, the extension and the cluster   |
+| `freelens_secret_values`   | `secretValuesSchema`   | `runSecretValues`   | Reads the values of keys of one Secret              |
 | `freelens_create_resource` | `createResourceSchema` | `runCreateResource` | Creates a resource from a manifest                  |
 | `freelens_update_resource` | `updateResourceSchema` | `runUpdateResource` | Replaces a resource with a manifest                 |
 | `freelens_patch_resource`  | `patchResourceSchema`  | `runPatchResource`  | Patches a resource or its subresource               |
@@ -50,8 +51,8 @@ Bundle it into the main entry of the extension, as any other library.
 | `freelens_helm`            | `helmSchema`           | `runHelm`           | Runs `helm` with the arguments, without a shell     |
 
 The descriptions for the model are in `TOOL_DESCRIPTIONS`, by the name of the
-tool. `READ_ONLY_TOOL_NAMES` and `MUTATING_TOOL_NAMES` list the names. An
-extension offers the tools it wants.
+tool. `READ_ONLY_TOOL_NAMES`, `SENSITIVE_TOOL_NAMES` and `MUTATING_TOOL_NAMES`
+list the names. An extension offers the tools it wants.
 
 ## Usage
 
@@ -126,7 +127,7 @@ so the extension has to decide before that. The library tells what a call does:
   `helm` that names a local file or a URL counts as one, such as
   `kubectl apply -f`, and so does any flag the library does not know.
 - `isSensitiveRead(name, input)` tells whether a call reads the values of a
-  Secret, see below.
+  Secret, and `maskSecretInput(name, input)` hides those it writes, see below.
 - `describeApproval(name, input)` describes a call for the user: its title, the
   proposed manifest or command, and the resource to back up.
 
@@ -141,25 +142,30 @@ A read by an agent sends what it reads to the provider of the model, and may
 store it in the transcript. The tools therefore treat the values of Secrets as
 follows, and the extension does the rest:
 
-- `freelens_resources` returns one Secret in full, and a list of Secrets with
-  only their names, types and keys.
-- `isSensitiveRead(name, input)` marks a call of `freelens_resources` for one
-  Secret, and a call of `kubectl get` or `kubectl describe` that names Secrets.
-  The tool runs such a call as any other, and `isReadOnlyCliCall` still takes
-  one of `kubectl` for a read, so the extension checks the mark first and asks
-  the user.
-- `maskSecretValues(secret)` returns a copy of a Secret, or of a patch of one,
-  with a mask in place of every value. It is for what the user sees, such as the
-  call in the chat. Never give the masked copy to the model: it would write the
-  mask to the cluster when it updates the Secret.
+- `freelens_resources` returns a Secret without its values: one with its metadata,
+  its type and the names of its keys, and a list with less.
+- `freelens_secret_values` reads the values of the keys that the model names, of
+  one Secret, decoded from base64. It is in `SENSITIVE_TOOL_NAMES` and not in
+  `READ_ONLY_TOOL_NAMES`, so an extension that allows the reads does not allow it.
+- `freelens_update_resource` refuses a manifest of a Secret that leaves out a key
+  the Secret has, as the model may not know that there is one.
+- `isSensitiveRead(name, input)` marks a call of `freelens_secret_values`, and a
+  call of `kubectl` that names Secrets and can print their values. The tool runs
+  such a call as any other, and `isReadOnlyCliCall` still takes `kubectl get` for a
+  read, so the extension checks the mark first and asks the user. The text that
+  such a call returns is not for the chat either.
+- `maskSecretInput(name, input)` returns a copy of the input of a call with a mask
+  in place of the values that the model writes to a Secret. It is for what the
+  user sees, such as the call in the chat, and `describeApproval` takes it as well.
+  Run the tool with the input itself: the masked one would write the mask to the
+  cluster.
+- `maskSecretValues(secret)` does the same for a Secret, or a patch of one.
 
 **The mark does not protect Secrets.** It covers the obvious reads only, and the
 same values can come out of calls it does not mark:
 
 - `helm get values`, `helm get manifest` and `helm get all`
 - `kubectl exec`, and whatever else runs in a container that has the Secret
-- a `kubectl` command that changes a Secret and prints it, as with `-o yaml`, and
-  `kubectl apply view-last-applied`
 - the log of a pod, a ConfigMap, or any other resource that holds a copy
 
 These go through the approval of their own commands, if they have one. Only a
