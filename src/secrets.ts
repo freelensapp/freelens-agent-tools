@@ -12,7 +12,8 @@ import type { KubeObjectData } from "./kube-client.js";
 // The values of Secrets. What an agent reads goes to the provider of the model
 // and may be stored in the transcript, so no tool gives a value away but
 // `freelens_secret_values`, for which the extension asks the user, and
-// `kubectl` and `helm`, whose obvious reads `isSensitiveRead` marks.
+// `kubectl` and `helm`. `isSensitiveRead` marks the obvious reads of `kubectl`,
+// and none of `helm`.
 //
 // A model gets the names of the keys and never a mask: it would write the mask
 // to the cluster when it updates what it has read. The `mask...` functions are
@@ -55,8 +56,12 @@ const TABLE_RULES: CliRules = {
   output: /^(name|wide)$/,
 };
 
-/** A flag that makes a command print the resource it works on. */
-const PRINT_FLAG = /^(-o|--output|--template)/;
+/**
+ * A flag that makes a command print the resource it works on. `-o` can follow
+ * switches in one argument (`-Aoyaml`), and a high `-v` logs the answers of the
+ * API server.
+ */
+const PRINT_FLAG = /^(-[ARw]*[ov]|--output|--template|--v(=|$))/;
 
 /**
  * Whether a kind is Secret. The group does not matter: another one with this

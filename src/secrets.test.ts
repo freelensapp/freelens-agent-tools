@@ -65,6 +65,9 @@ describe("isSensitiveRead", () => {
     "label secret db a=b -o yaml",
     "patch secret/db -p {} --output=json",
     "apply view-last-applied secret/db",
+    "label secrets --all -Aoyaml a=b",
+    "label secret db a=b -v=9",
+    "annotate secret db a=b --v 9",
   ])("marks kubectl %s", (line) => {
     expect(kubectl(line)).toBe(true);
   });
@@ -76,6 +79,8 @@ describe("isSensitiveRead", () => {
     "get secrets -o=name",
     "get -n web secret db --show-labels",
     "get pod/web secret/db",
+    "delete secret db -nprod",
+    "create secret generic db --from-literal=a=b --validate=false",
     "get pods -A",
     "get configmap secret-names",
     "get secretstores.external-secrets.io",

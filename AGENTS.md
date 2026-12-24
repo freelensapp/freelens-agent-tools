@@ -97,14 +97,15 @@ Every other tool leaves them out:
   would run without a question in every extension that allows that list.
 
 `isSensitiveRead` marks the calls that read the values, for the extension to ask
-about and to keep their results out of the chat. Of `kubectl` it marks each call
-that names Secrets, unless `TABLE_RULES` knows that it prints a table or names
-only. It covers the obvious reads only: the same values can come out of
-`helm get values`, `kubectl exec` or the log of a pod, which go through the
-approval of their own commands. Do not present the mark as a protection of
-Secrets. When in doubt it marks a call, as a needless question costs less than a
-value sent to a provider. `maskSecretInput` and `maskSecretValues` are for the
-presentation in the extension only.
+about and to keep their results out of the chat. Of the `kubectl` calls that name
+Secrets it marks each `get` and `describe`, unless `TABLE_RULES` knows that it
+prints a table or names only, and any other command with a flag of `PRINT_FLAG`,
+which makes it print the resource. It covers the obvious reads only: the same
+values can come out of `helm get values`, `kubectl exec` or the log of a pod,
+which go through the approval of their own commands. Do not present the mark as a
+protection of Secrets. When in doubt it marks a call, as a needless question costs
+less than a value sent to a provider. `maskSecretInput` and `maskSecretValues` are
+for the presentation in the extension only.
 
 The names and descriptions reach the model, so a change of one is a change of
 behavior.
