@@ -277,6 +277,9 @@ only opens the development of the next one and is not published. Any other
 pre-release goes to the `next` tag of npm. `release.yaml` publishes with npm
 trusted publishing, which npm ties to the name of that workflow file and to
 the environment `publishing`, or with the secret `NPM_TOKEN` when it is set.
+Both ways sign the provenance, for which `pnpm publish` needs `--provenance`: it
+ignores `NPM_CONFIG_PROVENANCE`, without a warning. npm accepts a trusted
+publisher only for a package that exists, so the first version needs the token.
 
 The workflows that push a branch need the secret `GH_TOKEN` of the environment
 `automated`, because a push with the token of the run starts no checks.
