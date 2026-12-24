@@ -87,8 +87,9 @@ const wrapped = tools.map((tool) => ({
 
 `run(input, call)` checks the input against the schema and returns the text for
 the model, or rejects with an error whose message is meant for the model. The
-optional `call` has the `signal` that ends a running `kubectl` or `helm`, and the
-`id` under which its preparation is reported.
+optional `call` has the `signal`, which keeps a cancelled call from starting and
+ends a running `kubectl` or `helm`, and the `id` under which the preparation of
+those two is reported.
 
 What `createTools` takes:
 

@@ -28,7 +28,10 @@ export type ToolName = (typeof READ_ONLY_TOOL_NAMES)[number] | (typeof MUTATING_
 export interface ToolCall {
   /** The id under which the preparation of a `kubectl` or `helm` call is reported. */
   id?: string;
-  /** Ends a running `kubectl` or `helm` when the agent cancels the call. The other tools finish. */
+  /**
+   * Aborted when the agent cancels the call. No tool starts after that. A running
+   * `kubectl` or `helm` is ended, and the other tools finish.
+   */
   signal?: AbortSignal;
 }
 
@@ -78,7 +81,11 @@ function defineTool<Shape extends z.ZodRawShape>(
     name,
     description: TOOL_DESCRIPTIONS[name],
     schema,
-    run: async (input, call = {}) => run(parseInput(inputSchema, input), call),
+    run: async (input, call = {}) => {
+      const parsed = parseInput(inputSchema, input);
+      if (call.signal?.aborted) throw new Error(`${name} was not started: the call was cancelled.`);
+      return run(parsed, call);
+    },
   };
 }
 

@@ -98,16 +98,41 @@ describe("createTools", () => {
     expect(failed).toHaveBeenCalledWith("no binary");
   });
 
-  it.each(["freelens_kubectl", "freelens_helm"] as const)("does not start %s for a cancelled call", async (name) => {
-    vi.mocked(Main.Shell.getKubectlPath).mockResolvedValue("/nowhere/kubectl");
-    vi.mocked(Main.Shell.getHelmPath).mockResolvedValue("/nowhere/helm");
-    vi.mocked(Main.Shell.getEnvironment).mockResolvedValue({});
-    const registry = new ProcessRegistry();
-    const add = vi.spyOn(registry, "add");
-    const { run } = toolsFor({}, { registry });
-    await run(name, { args: ["version"] }, { signal: AbortSignal.abort() }).catch(() => {});
-    expect(add).not.toHaveBeenCalled();
+  it("does not change the cluster for a cancelled call", async () => {
+    const remove = vi.fn(async () => ({}));
+    const { run } = toolsFor({ delete: remove } as unknown as Partial<KubeClient>);
+    const input = { apiVersion: "v1", kind: "ConfigMap", namespace: "d", name: "web" };
+    await expect(run("freelens_delete_resource", input, { signal: AbortSignal.abort() })).rejects.toThrow(
+      "freelens_delete_resource was not started: the call was cancelled.",
+    );
+    expect(remove).not.toHaveBeenCalled();
+    await run("freelens_delete_resource", input, { signal: new AbortController().signal });
+    expect(remove).toHaveBeenCalledTimes(1);
   });
+
+  it.each(["freelens_kubectl", "freelens_helm"] as const)("does not prepare %s for a cancelled call", async (name) => {
+    const { run } = toolsFor();
+    await expect(run(name, { args: ["version"] }, { signal: AbortSignal.abort() })).rejects.toThrow("was not started");
+    expect(Main.Shell.getEnvironment).not.toHaveBeenCalled();
+  });
+
+  it.each(["freelens_kubectl", "freelens_helm"] as const)(
+    "does not start %s for a call cancelled during its preparation",
+    async (name) => {
+      const controller = new AbortController();
+      vi.mocked(Main.Shell.getKubectlPath).mockResolvedValue("/nowhere/kubectl");
+      vi.mocked(Main.Shell.getHelmPath).mockResolvedValue("/nowhere/helm");
+      vi.mocked(Main.Shell.getEnvironment).mockImplementation(async () => {
+        controller.abort();
+        return {};
+      });
+      const registry = new ProcessRegistry();
+      const add = vi.spyOn(registry, "add");
+      const { run } = toolsFor({}, { registry });
+      expect(await run(name, { args: ["version"] }, { signal: controller.signal })).toContain("was not started");
+      expect(add).not.toHaveBeenCalled();
+    },
+  );
 
   it.each(["freelens_kubectl", "freelens_helm"] as const)("refuses %s on a disconnected cluster", async (name) => {
     const ensureConnected = () => {
