@@ -16,6 +16,7 @@ import {
 
 const LAST_APPLIED = "kubectl.kubernetes.io/last-applied-configuration";
 const K3S_APPLIED = "objectset.rio.cattle.io/applied";
+const OPENSHIFT_TOKEN = "openshift.io/token-secret.value";
 
 const secret = {
   apiVersion: "v1",
@@ -24,7 +25,12 @@ const secret = {
     name: "db",
     namespace: "web",
     labels: { app: "db" },
-    annotations: { [LAST_APPLIED]: '{"data":{"password":"aHVudGVyMg=="}}', [K3S_APPLIED]: "H4sIAAAA", team: "a" },
+    annotations: {
+      [LAST_APPLIED]: '{"data":{"password":"aHVudGVyMg=="}}',
+      [K3S_APPLIED]: "H4sIAAAA",
+      [OPENSHIFT_TOKEN]: "eyJhbGci",
+      team: "a",
+    },
   },
   type: "Opaque",
   data: { user: "YWRtaW4=", password: "aHVudGVyMg==" },
@@ -109,7 +115,12 @@ describe("maskSecretValues", () => {
       ...secret,
       metadata: {
         ...secret.metadata,
-        annotations: { [LAST_APPLIED]: "********", [K3S_APPLIED]: "********", team: "a" },
+        annotations: {
+          [LAST_APPLIED]: "********",
+          [K3S_APPLIED]: "********",
+          [OPENSHIFT_TOKEN]: "********",
+          team: "a",
+        },
       },
       data: { user: "********", password: "********" },
       stringData: { token: "********" },

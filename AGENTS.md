@@ -88,8 +88,8 @@ Every other tool leaves them out:
 
 - `freelens_resources` gives the names of the keys, and never a mask in place of
   the values: a model would write the mask back to the cluster. `describeSecret`
-  lists the fields that it keeps, and drops the annotations in which tools keep
-  the manifest they applied.
+  lists the fields that it keeps, and drops the annotations of `VALUE_ANNOTATION`,
+  in which tools keep the manifest they applied and OpenShift keeps a token.
 - A model that has read a Secret without its values can take that for the whole
   and replace the Secret with it. `runUpdateResource` therefore refuses a manifest
   that leaves out a key, and points to the patch.

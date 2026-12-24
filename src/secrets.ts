@@ -22,11 +22,12 @@ import type { KubeObjectData } from "./kube-client.js";
 const MASK = "********";
 
 /**
- * An annotation in which a tool keeps the whole manifest that it applied, values
- * included, such as `kubectl.kubernetes.io/last-applied-configuration` of
- * `kubectl apply` or `objectset.rio.cattle.io/applied` of Rancher and k3s.
+ * An annotation that holds a value of the Secret: the whole manifest that a tool
+ * applied, such as `kubectl.kubernetes.io/last-applied-configuration` of `kubectl
+ * apply` or `objectset.rio.cattle.io/applied` of Rancher and k3s, or the token of
+ * a service account, which OpenShift copies to the Secret with its pull secret.
  */
-const APPLIED_ANNOTATION = /last-applied|\/applied$/;
+const VALUE_ANNOTATION = /last-applied|\/applied$|^openshift\.io\/token-secret\.value$/;
 
 /** An argument that names Secrets: `secret`, `secrets.v1.`, `pods,secrets`, `secret/web`, or a path of the API. */
 const SECRET_ARGUMENT = /(^|[,/])secrets?([.,/?]|$)/i;
@@ -104,14 +105,15 @@ export function summarizeSecret(secret: KubeObjectData): Record<string, unknown>
 
 /**
  * One Secret as the model gets it, with the names of the keys in place of the
- * values. Only the fields known to hold no value are kept: a resource of
- * another group with the kind Secret can hold them elsewhere.
+ * values. Only the fields known to hold no value are kept, as a resource of
+ * another group with the kind Secret can hold them elsewhere, and of the
+ * annotations all but those known to hold one.
  */
 export function describeSecret(secret: KubeObjectData): Record<string, unknown> {
   const { apiVersion, kind, metadata, type, immutable, data } = secret;
   const annotations =
     isRecord(metadata) && isRecord(metadata.annotations)
-      ? Object.fromEntries(Object.entries(metadata.annotations).filter(([name]) => !APPLIED_ANNOTATION.test(name)))
+      ? Object.fromEntries(Object.entries(metadata.annotations).filter(([name]) => !VALUE_ANNOTATION.test(name)))
       : undefined;
   return {
     apiVersion,
@@ -147,9 +149,9 @@ function maskValues(values: unknown): unknown {
 
 /**
  * A copy of a Secret, or of a patch of one, with a mask for every value of
- * `data` and `stringData`, and for the manifest that `kubectl apply` keeps in
- * an annotation. Only for the presentation to the user: a masked Secret given
- * to the model can end up in the cluster.
+ * `data` and `stringData`, and for the annotations that hold values. Only for
+ * the presentation to the user: a masked Secret given to the model can end up in
+ * the cluster.
  *
  * It does not check the kind, which a patch does not have: the caller passes
  * only what belongs to a Secret.
@@ -163,7 +165,7 @@ export function maskSecretValues<T extends object>(secret: T): T {
   if (isRecord(metadata) && isRecord(metadata.annotations)) {
     const annotations = Object.entries(metadata.annotations).map(([name, value]) => [
       name,
-      value !== null && APPLIED_ANNOTATION.test(name) ? MASK : value,
+      value !== null && VALUE_ANNOTATION.test(name) ? MASK : value,
     ]);
     masked.metadata = { ...metadata, annotations: Object.fromEntries(annotations) };
   }
